@@ -77,7 +77,14 @@ export function useVoiceSession(setError: (message: string | null) => void) {
         const fallback = await localApi.voiceProvider("openai");
         return { selectedProviderKey: "openai", items: [{ ...fallback, connectionMode: "webrtc" as const }] };
       });
-      const provider = catalog.items.find((item) => item.providerKey === catalog.selectedProviderKey);
+      // AI setup's Voice choice (account, model, sign-in method) wins; without one, the selected provider.
+      const voiceChoice = "voice" in catalog ? catalog.voice : null;
+      if (voiceChoice?.off) throw new Error("Voice is turned off in AI setup.");
+      const listed = catalog.items.find((item) => item.providerKey === (voiceChoice?.providerKey ?? catalog.selectedProviderKey));
+      const provider = listed && voiceChoice?.providerKey ? { ...listed, modelKey: voiceChoice.modelKey ?? listed.modelKey,
+        authMethod: voiceChoice.authMethod ?? listed.authMethod,
+        negotiatedDataChannel: voiceChoice.negotiatedDataChannel ?? listed.negotiatedDataChannel,
+        dataChannelId: voiceChoice.dataChannelId ?? listed.dataChannelId } : listed;
       if (!provider) throw new Error("Select an AI provider in Connections first.");
       if (!provider.configured)
         throw new Error(
@@ -249,6 +256,15 @@ export function useVoiceSession(setError: (message: string | null) => void) {
         for (const call of toolCall?.functionCalls ?? []) void executeVoiceToolCall({
           type: "gemini.tool_call", name: call.name, call_id: call.id, arguments: JSON.stringify(call.args ?? {}),
         });
+        if (event.usageMetadata && typeof event.usageMetadata === "object" && voiceSessionIdRef.current) {
+          // Token usage only (CACHE-USAGE); no transcript or audio.
+          const write = localApi.captureVoiceEvent(voiceSessionIdRef.current, {
+            providerEventId: crypto.randomUUID(), eventType: "gemini.usage", role: "assistant",
+            providerPayload: { usageMetadata: event.usageMetadata },
+          });
+          pendingTranscriptWritesRef.current.push(write);
+          void write.catch(() => {});
+        }
         if (content?.turnComplete) {
           setVoiceState("live"); setStatusText("Listening");
           if (activityTimerRef.current) clearTimeout(activityTimerRef.current);

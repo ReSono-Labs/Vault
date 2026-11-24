@@ -211,6 +211,7 @@ class LinkCompanionRoutes:
                 coordinator=self._voice_coordinator,
                 credential_resolver=self._provider_credential_resolver,
                 credential_status=lambda principal, provider: self._voice_provider_credentials.status(principal, provider),
+                job_access=getattr(self._voice_provider_credentials, "job_access", None),
                 voice_tools=self._voice_tools, voice_learning=self._voice_learning,
                 recent_session_open=lambda principal: sessions.recent_open_session(
                     user_id=principal.user_id, workspace_id=principal.workspace_id),
@@ -254,11 +255,7 @@ class LinkCompanionRoutes:
             if reason is None and service is None:
                 reason = "not_ready"
             if reason is None:
-                try:
-                    selected = self._voice_provider_credentials.selected_provider(
-                        user_id=principal.user_id, workspace_id=principal.workspace_id)
-                except Exception:
-                    selected = "openai"
+                selected = service.voice_provider(principal)
                 reason = "provider_unsupported" if selected != "openai" else service.readiness(principal)
             return LocalApiResponse(200, {"ready": reason is None, "modes": ["live"] if reason is None else [],
                                           **({"reason": reason} if reason else {})}, no_store)

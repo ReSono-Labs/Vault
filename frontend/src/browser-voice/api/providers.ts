@@ -23,8 +23,19 @@ export type VoiceProviderStatus = {
   transport?: string;
 };
 
+export type VoiceChoice = {
+  off?: boolean;
+  providerKey?: string;
+  modelKey?: string;
+  authMethod?: VoiceProviderStatus["authMethod"];
+  negotiatedDataChannel?: boolean;
+  dataChannelId?: number | null;
+};
+
 export type AIProviderCatalog = {
   selectedProviderKey: string;
+  // AI setup's Voice choice; null or absent keeps the selected provider.
+  voice?: VoiceChoice | null;
   items: VoiceProviderStatus[];
 };
 
@@ -48,6 +59,9 @@ export const providersApi = {
       method: "POST",
       body: JSON.stringify(value),
     }),
+  removeVoiceProvider: (providerKey: string) => request<{ status: string }>(
+    `/providers/${encodeURIComponent(providerKey)}`, { method: "DELETE" },
+  ),
   selectProvider: (providerKey: string) => request<{ selectedProviderKey: string }>(
     `/providers/${encodeURIComponent(providerKey)}/select`, { method: "POST", body: "{}" },
   ),

@@ -51,7 +51,9 @@ async def _generate(runtime, principal, facts, shown):
 def generate(runtime, principal, facts) -> list[dict]:
     """Return validated previews (never the shown layouts), plus a text option when cards were shown."""
     shown = [card.get("layout") for card in facts["cards"]]
-    previews = asyncio.run(asyncio.wait_for(_generate(runtime, principal, facts, shown), timeout=60))
+    from app.vault_runtime.model_usage import scope_for
+    with scope_for(principal, "genui_previews"):
+        previews = asyncio.run(asyncio.wait_for(_generate(runtime, principal, facts, shown), timeout=60))
     if shown and facts["answer"].strip():
         previews.append({"layout": "text", "card": None})
     return previews

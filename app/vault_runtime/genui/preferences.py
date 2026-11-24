@@ -151,7 +151,9 @@ def tune(runtime, principal, store) -> int | None:
     summary = None
     try:
         access = runtime.model_access(principal)
-        output = asyncio.run(asyncio.wait_for(runtime.runner(api_key=access["api_key"], model=access["model"],
+        from app.vault_runtime.model_usage import scope_for
+        with scope_for(principal, "genui_tuner"):
+          output = asyncio.run(asyncio.wait_for(runtime.runner(api_key=access["api_key"], model=access["model"],
             instructions=TUNER_INSTRUCTIONS, input_text=json.dumps({"current": current["config"], "pattern": {
                 k: found[k] for k in ("layout", "replaced", "events", "share", "examples")}}, ensure_ascii=False),
             base_url=access["base_url"], reasoning_effort="low", max_turns=1, agent_name="Vault Presentation Tuner",

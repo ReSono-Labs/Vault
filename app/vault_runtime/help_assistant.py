@@ -63,23 +63,24 @@ class HelpAssistant:
             if item.get("role") in {"user", "assistant"}
         )
         sources = self._retrieve(question) + self._retrieve_learned(principal, question)
-        provider_key = self._credentials.selected_provider(
-            user_id=principal.user_id, workspace_id=principal.workspace_id,
-        )
-        credential, model = self._credentials.background_access(
-            user_id=principal.user_id, workspace_id=principal.workspace_id,
-            provider_key=provider_key,
-        )
+        from app.vault_runtime.providers.jobs import job_selection
+        provider_key, credential, model = job_selection(
+            self._credentials, user_id=principal.user_id, workspace_id=principal.workspace_id, job="background")
         prompt = _prompt(question, safe_history, sources)
+        from app.vault_runtime import model_usage
+        usage = model_usage.UsageScope(principal.user_id, principal.workspace_id)
         if provider_key == "gemini":
             answer, web_sources = self._gemini(
                 credential.value, model, prompt,
-                oauth=credential.auth_method == "gemini_oauth", allow_web=allow_web,
+                oauth=credential.auth_method == "gemini_oauth", allow_web=allow_web, usage=usage,
             )
+        elif provider_key not in {"openai", "xai"}:
+            answer, web_sources = self._chat_completions(credential, model, prompt,
+                                                         provider_key=provider_key, usage=usage)
         else:
             answer, web_sources = self._responses(
                 credential.value, model, prompt, provider_key=provider_key,
-                oauth=credential.auth_method == "chatgpt_oauth", allow_web=allow_web,
+                oauth=credential.auth_method == "chatgpt_oauth", allow_web=allow_web, usage=usage,
             )
         answer = answer.strip()
         if not answer:
@@ -192,11 +193,10 @@ class HelpAssistant:
 
     def _responses(
         self, api_key: str, model: str, prompt: str, *, provider_key: str,
-        oauth: bool, allow_web: bool,
+        oauth: bool, allow_web: bool, usage=None,
     ) -> tuple[str, list[dict[str, str]]]:
-        base = "https://api.x.ai/v1" if provider_key == "xai" else (
-            "https://chatgpt.com/backend-api/codex" if oauth else "https://api.openai.com/v1"
-        )
+        from app.vault_runtime.providers import responses_base
+        base = responses_base(provider_key, "chatgpt_oauth" if oauth and provider_key == "openai" else "api_key")
         payload: dict[str, object] = {
             "model": model,
             "instructions": _SYSTEM_INSTRUCTIONS,
@@ -211,6 +211,9 @@ class HelpAssistant:
         )
         response.raise_for_status()
         data = response.json()
+        from app.vault_runtime import model_usage
+        model_usage.record("openai-chatgpt" if oauth and provider_key != "xai" else provider_key, model, "help",
+                           model_usage.from_responses_json(data), scope=usage)
         answer = str(data.get("output_text") or "") if isinstance(data, dict) else ""
         urls: list[dict[str, str]] = []
         if isinstance(data, dict):
@@ -224,8 +227,41 @@ class HelpAssistant:
                             urls.append({"label": str(annotation.get("title") or annotation["url"]), "kind": "web", "url": annotation["url"]})
         return answer, _unique_web(urls)
 
+    def _chat_completions(
+        self, credential, model: str, prompt: str, *, provider_key: str, usage=None,
+    ) -> tuple[str, list[dict[str, str]]]:
+        """OpenAI-compatible and any-llm providers (catalog, cloud, custom and local servers).
+        Help's web lookup needs a provider web tool, so these answer from Vault's guides only."""
+        from app.vault_runtime.providers import ProviderUnavailableError, endpoint_for
+        try:
+            endpoint = endpoint_for(provider_key, credential)
+        except ProviderUnavailableError as exc:
+            raise HelpAssistantError(str(exc)) from exc
+        messages = [
+            {"role": "system", "content": _SYSTEM_INSTRUCTIONS},
+            {"role": "user", "content": prompt},
+        ]
+        if endpoint.model_api == "any_llm":
+            from app.vault_runtime.providers.any_llm_adapter import complete
+            data = complete(provider_key, model, credential.value, endpoint.base_url,
+                            dict(endpoint.settings), messages)
+        else:
+            response = self._transport.post(
+                f"{str(endpoint.base_url).rstrip('/')}/chat/completions",
+                headers={"Authorization": f"Bearer {credential.value}", "Content-Type": "application/json"},
+                json={"model": model, "messages": messages},
+            )
+            response.raise_for_status()
+            data = response.json()
+        from app.vault_runtime import model_usage
+        model_usage.record(endpoint.usage_provider, model, "help", model_usage.from_responses_json(data), scope=usage)
+        choices = data.get("choices") if isinstance(data, dict) else None
+        message = choices[0].get("message") if choices and isinstance(choices[0], dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        return (content if isinstance(content, str) else ""), []
+
     def _gemini(
-        self, api_key: str, model: str, prompt: str, *, oauth: bool, allow_web: bool,
+        self, api_key: str, model: str, prompt: str, *, oauth: bool, allow_web: bool, usage=None,
     ) -> tuple[str, list[dict[str, str]]]:
         payload: dict[str, object] = {
             "systemInstruction": {"parts": [{"text": _SYSTEM_INSTRUCTIONS}]},
@@ -242,6 +278,8 @@ class HelpAssistant:
         )
         response.raise_for_status()
         data = response.json()
+        from app.vault_runtime import model_usage
+        model_usage.record("gemini", model, "help", model_usage.from_gemini_json(data), scope=usage)
         candidates = data.get("candidates", []) if isinstance(data, dict) else []
         candidate = candidates[0] if candidates and isinstance(candidates[0], dict) else {}
         parts = candidate.get("content", {}).get("parts", []) if isinstance(candidate.get("content"), dict) else []

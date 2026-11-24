@@ -528,7 +528,7 @@ export function BrowserVoiceApp() {
             ) : null}
             {destination === "connections" ? (
               <div className="browser-voice-management-page">
-                <ConnectionsPanel />
+                <ConnectionsPanel isOwner={activeUser.isDeviceOwner} />
               </div>
             ) : null}
             {destination === "memory" ? (

@@ -273,6 +273,16 @@ ROUTES: tuple[Route, ...] = (
     R("POST", "/providers/xai/oauth/start"),
     R("POST", "/providers/xai/oauth/poll"),
     R("GET", "/providers/catalog"),
+    # AI setup (PROV-CHECKS / PROV-WIZARD). GET /providers/ai-setup/local probes local ports, so it
+    # is not in this table.
+    R("GET", "/providers/ai-setup"),
+    R("GET", "/providers/ai-setup/catalog", query="q=groq"),
+    R("GET", "/providers/ai-setup/models", query="providerKey=groq"),
+    R("POST", "/providers/ai-setup/local/describe"),
+    R("POST", "/providers/ai-setup/accounts"),
+    R("DELETE", "/providers/ai-setup/accounts/groq"),
+    R("POST", "/providers/ai-setup/checks"),
+    R("PUT", "/providers/ai-setup/jobs"),
     R("POST", "/providers/openai/auth-method"),
     R("DELETE", "/providers/openai/oauth"),
     R("GET", "/providers/openai/users/{id}"),

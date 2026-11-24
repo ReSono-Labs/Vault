@@ -3,6 +3,25 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrowserVoiceApp } from "@/browser-voice/BrowserVoiceApp";
 import { voiceStartErrorMessage, countFailedTranscriptWrites } from "@/browser-voice/useVoiceSession";
 
+const NO_JOBS = { assistant: null, background: null, voice: null, web_search: null, routing: null, transcription: null, embeddings: null };
+const emptyAiSetup = { accounts: [], jobs: NO_JOBS, effective: { assistant: { unavailable: true }, background: { unavailable: true },
+  voice: { unavailable: true }, web_search: { unavailable: true }, routing: { off: true }, transcription: { on: false },
+  embeddings: { providerKey: "builtin", modelKey: null } }, selectedProviderKey: "openai", checks: [], catalogFetched: "2026-11-24" };
+const chatGptAiSetup = {
+  accounts: [{ providerKey: "openai", access: "shared", authMethod: "chatgpt_oauth", apiKeyConnected: false, oauthConnected: true,
+    modelKey: "gpt-6.1-sol", voiceModelKey: "gpt-realtime-2.1", displayName: null, baseUrl: null, kind: null, settings: {} }],
+  jobs: NO_JOBS,
+  effective: {
+    assistant: { providerKey: "openai", authMethod: "chatgpt_oauth", modelKey: "gpt-6.1-sol", assigned: false },
+    background: { providerKey: "openai", authMethod: "chatgpt_oauth", modelKey: "gpt-6.1-sol", assigned: false },
+    voice: { providerKey: "openai", authMethod: "chatgpt_oauth", modelKey: "gpt-realtime-2.1", assigned: false },
+    web_search: { providerKey: "openai", authMethod: "chatgpt_oauth", modelKey: "gpt-6.1-sol", assigned: false },
+    routing: { off: true, assigned: false }, transcription: { providerKey: "openai", authMethod: "api_key", modelKey: "gpt-live-transcribe", on: false },
+    embeddings: { providerKey: "builtin", modelKey: null, assigned: false },
+  },
+  selectedProviderKey: "openai", checks: [], catalogFetched: "2026-11-24",
+};
+
 function response(value: unknown, status = 200) {
   return Promise.resolve(
     new Response(JSON.stringify(value), {
@@ -156,6 +175,8 @@ describe("standalone Browser Voice shell", () => {
         });
       if (path === "/folders/setup/vault-folder")
         return response({ folderId: "f", name: "ReSono Vault", path: "local/ReSono Vault" });
+      if (path === "/providers/ai-setup") return response(emptyAiSetup);
+      if (path === "/providers/catalog") return response({ selectedProviderKey: "openai", voice: null, items: [] });
       if (path === "/providers/openai")
         return response({
           providerKey: "openai",
@@ -230,23 +251,12 @@ describe("standalone Browser Voice shell", () => {
     expect(
       fetchMock.mock.calls.some(([path]) => String(path) === "/folders/setup/vault-folder"),
     ).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Connect and share provider" }));
-    fireEvent.change(screen.getByLabelText("OpenAI API key"), {
-      target: { value: "sk-local-test" },
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save AI configuration" }),
-    );
-    await screen.findByText("AI configuration saved locally.");
-    const providerCall = fetchMock.mock.calls.find(
-      ([path]) => String(path) === "/providers/openai",
-    );
-    expect(JSON.parse(String(providerCall?.[1]?.body))).toMatchObject({
-      apiKey: "sk-local-test",
-      modelKey: "gpt-realtime-2.1",
-      backgroundModelKey: "gpt-5.6-sol",
-      voice: "alloy",
-    });
+    expect(await screen.findByRole("heading", { name: "How Vault uses AI" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: /Use my main assistant's account for everything/ })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Skip setup and keep everything as it is" }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([path]) => String(path) === "/me")).toBe(true));
+    // Skipping writes nothing.
+    expect(fetchMock.mock.calls.some(([path, init]) => String(path).startsWith("/providers") && init?.method && init.method !== "GET")).toBe(false);
   });
 
   it("authenticated navigation exposes capabilities and a dedicated Agent2Agent page", async () => {
@@ -434,61 +444,113 @@ describe("standalone Browser Voice shell", () => {
     expect(screen.queryByText("Agent2Agent Collab")).not.toBeInTheDocument();
   });
 
-  it("lets the owner switch between OAuth and the saved API key without disconnecting either", async () => {
+  it("AI & Voice shows each job, changes a model within its account and has no provider selector", async () => {
     const user = { userId: "u", username: "owner", displayName: "Local Owner", experienceStyle: "strict",
       isDeviceOwner: true, activeWorkspaceId: "w" };
-    const openai = { providerKey: "openai", configured: true, modelKey: "gpt-realtime-2.1-mini",
-      backgroundModelKey: "gpt-5.6-luna", voice: "marin", updatedAt: null, selected: true,
-      authMethod: "chatgpt_oauth", apiKeyConnected: true, oauthConnected: true };
-    const posts: { path: string; body: string }[] = [];
+    const writes: { path: string; body: string }[] = [];
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
-      if (init?.method === "POST") posts.push({ path, body: String(init.body) });
+      if (init?.method && init.method !== "GET") writes.push({ path, body: String(init.body) });
       if (path === "/identity/status") return response({ setupComplete: true });
       if (path === "/me") return response({ user });
       if (path === "/extensions") return response({ items: [] });
       if (path === "/extensions/runtime") return response({ safeMode: true });
-      if (path === "/providers/openai") return response(openai);
-      if (path === "/providers/openai/auth-method") return response({ ...openai, authMethod: "api_key" });
+      if (path === "/providers/ai-setup") return response(chatGptAiSetup);
+      if (path === "/providers/catalog") return response({ selectedProviderKey: "openai", voice: null,
+        items: [{ providerKey: "openai", configured: true, modelKey: "gpt-realtime-2.1", backgroundModelKey: "gpt-6.1-sol",
+          voice: "marin", updatedAt: null, voiceModels: ["gpt-realtime-2.1", "gpt-realtime-2.1-mini"] }] });
+      if (path.startsWith("/providers/ai-setup/models")) return response({ items: [
+        { modelKey: "gpt-6.1-sol", source: "catalog" }, { modelKey: "gpt-6.1-terra", source: "catalog" }] });
+      if (path === "/providers/ai-setup/jobs") return response({ jobs: {} });
       return response({}, 404);
     }));
     render(<BrowserVoiceApp />);
     fireEvent.click((await screen.findAllByRole("button", { name: "Connections" }))[0]);
-    expect(await screen.findByText(/An API key saved here is used for live transcription\./)).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: "Use API key" }));
-    expect(await screen.findByRole("button", { name: "Use OAuth" })).toBeInTheDocument();
-    expect(posts).toContainEqual({ path: "/providers/openai/auth-method", body: JSON.stringify({ authMethod: "api_key" }) });
-    expect(screen.getByRole("button", { name: "Disconnect OAuth" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 3, name: "AI setup" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("AI provider")).not.toBeInTheDocument();
+    expect(screen.getAllByText("ChatGPT sign-in · gpt-6.1-sol").length).toBeGreaterThan(0);
+    const model = await screen.findByRole("combobox", { name: "Main assistant model" });
+    await waitFor(() => expect(within(model).getAllByRole("option")).toHaveLength(2));
+    fireEvent.change(model, { target: { value: "gpt-6.1-terra" } });
+    await waitFor(() => expect(writes).toContainEqual({ path: "/providers/ai-setup/jobs",
+      body: JSON.stringify({ jobs: { assistant: { providerKey: "openai", authMethod: "chatgpt_oauth", modelKey: "gpt-6.1-terra" } } }) }));
+    expect(screen.getByRole("button", { name: "Change setup" })).toBeInTheDocument();
   });
 
-  it("keeps Voice model a dropdown after saving provider settings", async () => {
+  it("AI setup with one ChatGPT sign-in: Next on each page, every job filled from the main assistant, Finish writes once", async () => {
     const user = { userId: "u", username: "owner", displayName: "Local Owner", experienceStyle: "strict",
       isDeviceOwner: true, activeWorkspaceId: "w" };
-    const status = { providerKey: "openai", configured: true, modelKey: "gpt-realtime-2.1", backgroundModelKey: "gpt-5.6-luna",
-      voice: "marin", updatedAt: null, authMethod: "api_key", apiKeyConnected: true, oauthConnected: false };
+    const writes: { path: string; body: string }[] = [];
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (init?.method && init.method !== "GET") writes.push({ path, body: String(init.body) });
+      if (path === "/identity/status") return response({ setupComplete: true });
+      if (path === "/me") return response({ user });
+      if (path === "/extensions") return response({ items: [] });
+      if (path === "/extensions/runtime") return response({ safeMode: true });
+      if (path === "/providers/ai-setup") return response(chatGptAiSetup);
+      if (path === "/providers/ai-setup/local") return response({ items: [] });
+      if (path === "/providers/catalog") return response({ selectedProviderKey: "openai", voice: null,
+        items: [{ providerKey: "openai", configured: true, modelKey: "gpt-realtime-2.1", backgroundModelKey: "gpt-6.1-sol",
+          voice: "marin", updatedAt: null, voiceModels: ["gpt-realtime-2.1"] }] });
+      if (path.startsWith("/providers/ai-setup/models")) return response({ items: [{ modelKey: "gpt-6.1-sol", source: "catalog" }] });
+      if (path === "/providers/ai-setup/checks") {
+        const body = JSON.parse(String(init?.body));
+        return response({ ...body, authMethod: body.authMethod ?? "chatgpt_oauth", passed: true, reason: null, measuredMs: 900,
+          detail: {}, checkedAt: new Date().toISOString(), reused: false });
+      }
+      if (path === "/providers/ai-setup/jobs") return response({ jobs: {} });
+      return response({}, 404);
+    }));
+    render(<BrowserVoiceApp />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Connections" }))[0]);
+    fireEvent.click(await screen.findByRole("button", { name: "Change setup" }));
+    expect(await screen.findByRole("heading", { name: "How Vault uses AI" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByRole("heading", { name: "Your accounts" })).toBeInTheDocument();
+    expect(await screen.findByText("No local model server found.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByRole("heading", { name: "Main assistant" })).toBeInTheDocument();
+    expect(writes.some((item) => item.path === "/providers/ai-setup/jobs")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByRole("heading", { name: "Summary" })).toBeInTheDocument();
+    expect(writes.filter((item) => item.path === "/providers/ai-setup/checks").map((item) => JSON.parse(item.body).job))
+      .toEqual(["assistant", "background", "voice", "web_search"]);
+    expect(writes.some((item) => item.path === "/providers/ai-setup/jobs")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+    await waitFor(() => expect(writes.filter((item) => item.path === "/providers/ai-setup/jobs")).toHaveLength(1));
+    const saved = JSON.parse(writes.find((item) => item.path === "/providers/ai-setup/jobs")!.body).jobs;
+    expect(saved.background).toEqual({ providerKey: "same" });
+    expect(saved.voice).toEqual({ providerKey: "same", modelKey: "gpt-realtime-2.1" });
+    expect(saved.web_search).toEqual({ providerKey: "same" });
+    expect(saved.assistant).toBeNull();   // Untouched: today's choice stays as it is.
+  });
+
+  it("AI setup refuses to finish without a passing main assistant check", async () => {
+    const user = { userId: "u", username: "owner", displayName: "Local Owner", experienceStyle: "strict",
+      isDeviceOwner: true, activeWorkspaceId: "w" };
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
       if (path === "/identity/status") return response({ setupComplete: true });
       if (path === "/me") return response({ user });
       if (path === "/extensions") return response({ items: [] });
       if (path === "/extensions/runtime") return response({ safeMode: true });
-      if (path === "/providers/catalog") return response({ selectedProviderKey: "openai", items: [{ ...status,
-        displayName: "OpenAI", selected: true, voiceModels: ["gpt-realtime-2.1", "gpt-realtime-2.1-mini"], textModels: ["gpt-5.6-luna"] }] });
-      // The save reply carries status only, with no model lists.
-      if (path === "/providers/openai" && init?.method === "POST") return response({ ...status, modelKey: "gpt-realtime-2.1-mini" });
+      if (path === "/providers/ai-setup") return response(chatGptAiSetup);
+      if (path === "/providers/ai-setup/local") return response({ items: [] });
+      if (path === "/providers/catalog") return response({ selectedProviderKey: "openai", voice: null, items: [] });
+      if (path.startsWith("/providers/ai-setup/models")) return response({ items: [] });
+      if (path === "/providers/ai-setup/checks") return response({ ...JSON.parse(String(init?.body)), authMethod: "chatgpt_oauth",
+        passed: false, reason: "This model did not call the tool.", measuredMs: 800, detail: {}, checkedAt: new Date().toISOString(), reused: false });
       return response({}, 404);
     }));
     render(<BrowserVoiceApp />);
     fireEvent.click((await screen.findAllByRole("button", { name: "Connections" }))[0]);
-    const field = await screen.findByRole("combobox", { name: "Voice model" });
-    fireEvent.change(field, { target: { value: "gpt-realtime-2.1-mini" } });
-    fireEvent.change(screen.getByLabelText("OpenAI API key"), { target: { value: "sk-test" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    await waitFor(() => expect(screen.getByLabelText("OpenAI API key")).toHaveValue(""));
-    const after = screen.getByRole("combobox", { name: "Voice model" });
-    expect(after.tagName).toBe("SELECT");
-    expect(after).toHaveValue("gpt-realtime-2.1-mini");
-    expect(screen.queryByRole("textbox", { name: "Voice model" })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Change setup" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    expect(await screen.findByText(/The main assistant needs a passing check: This model did not call the tool\./)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Main assistant" })).toBeInTheDocument();
   });
 
   it("connections exposes Voice infrastructure, agent memory, Mail, Calendar, and modular MCP", async () => {
@@ -509,6 +571,7 @@ describe("standalone Browser Voice shell", () => {
         if (path === "/me") return response({ user });
         if (path === "/extensions") return response({ items: [] });
         if (path === "/extensions/runtime") return response({ safeMode: true });
+        if (path === "/providers/ai-setup") return response(emptyAiSetup);
         if (path === "/providers/openai")
           return response({
             providerKey: "openai",
@@ -565,7 +628,7 @@ describe("standalone Browser Voice shell", () => {
       (await screen.findAllByRole("button", { name: "Connections" }))[0],
     );
     expect(await screen.findByRole("tab", { name: "AI & Voice", selected: true })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 3, name: "Provider settings" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 3, name: "AI setup" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { level: 3, name: "Mail accounts" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Mail" }));
     expect(

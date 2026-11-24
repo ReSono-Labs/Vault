@@ -16,3 +16,7 @@ commit 83db73c2e5fe5002487f4dc1cf488fe601a34c25), licensed under the Apache Lice
 This product includes the Agent Plugins 1.0.0 JSON schemas (https://github.com/agentplugins/agent-plugins-spec,
 commit bd383552095128f6effe895b9257cfd580a6d179), licensed under the Apache License, Version 2.0,
 in app/vault_runtime/extensions/standards/ and plugin-kit/schemas/.
+
+This product includes a trimmed snapshot of the models.dev provider and model catalog
+(https://github.com/sst/models.dev, https://models.dev/api.json), MIT License; see
+app/vault_runtime/providers/MODELS_DEV_LICENSE.txt.

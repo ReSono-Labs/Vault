@@ -11,13 +11,14 @@ dependencies = [
   "cryptography==50.0.2",
   "httpx==0.28.1",
   "jsonschema==4.23.0",
-  "openai-agents==0.18.3",
+  "openai-agents[any-llm]==0.18.3",
   "pillow==13.0.0",
   "psycopg[binary]==3.2.3",
   "procrastinate==3.11.0",
   "croniter==6.1.0",
   "pypdf==6.21.4",
   "PyYAML==6.0.2",
+  "any-llm-sdk[bedrock,vertexai]==1.54.0",
 ]
 
 [project.optional-dependencies]
@@ -36,6 +37,7 @@ include = ["app*"]
 "app.vault_runtime.extensions" = ["standards/*.json"]
 "app.vault_runtime.live_memory" = ["VOICE_MEM_LICENSE.txt"]
 "app.vault_runtime.migrations" = ["*.sql"]
+"app.vault_runtime.providers" = ["models-dev.json.gz", "MODELS_DEV_LICENSE.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

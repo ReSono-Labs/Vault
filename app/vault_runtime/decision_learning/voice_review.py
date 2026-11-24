@@ -90,9 +90,9 @@ class VoiceDecisionReview:
             with self.repository.keepalive(principal,claim,snapshot):
                 # Resolve once AFTER source qualification/claim. The model runner and
                 # durable result receive precisely the same bound provider/model.
-                provider = self.credentials.selected_provider(user_id=principal.user_id,workspace_id=principal.workspace_id)
-                credential,model = self.credentials.background_access(user_id=principal.user_id,
-                    workspace_id=principal.workspace_id,provider_key=provider)
+                from app.vault_runtime.providers.jobs import job_selection
+                provider,credential,model = job_selection(self.credentials,user_id=principal.user_id,
+                    workspace_id=principal.workspace_id,job="background")
                 access = BoundReviewAccess(principal.user_id,principal.workspace_id,provider,credential,model)
                 options = {} if self.executor is None else {"executor":self.executor}
                 model_runner = OpenAIMemoryReviewer(credentials=access,

@@ -1,0 +1,50 @@
+/* AI setup wizard and the AI & Voice summary (PROV-WIZARD). Reuses form, pill and switch styles. */
+.ai-setup { display: grid; gap: 1rem; max-width: 46rem; width: 100%; }
+.ai-setup-steps { display: flex; gap: 0.4rem; list-style: none; margin: 0; padding: 0; }
+.ai-setup-steps li {
+  align-items: center; border: 1px solid #50627a; border-radius: 999px; color: #8798b3;
+  display: inline-flex; font-size: 0.75rem; height: 1.6rem; justify-content: center; width: 1.6rem;
+}
+.ai-setup-steps li.is-done { border-color: #73efd6; color: #73efd6; }
+.ai-setup-steps li[aria-current="step"] { background: #73efd6; border-color: #73efd6; color: #041625; }
+.ai-setup-page { display: grid; gap: 0.75rem; }
+.ai-setup-page h3, .ai-setup-page h4, .ai-setup-page p { margin: 0; }
+.ai-setup-part { color: #8798b3; font-size: 0.8rem; letter-spacing: 0.04em; text-transform: uppercase; }
+.ai-setup-switch { align-items: center; display: flex; gap: 0.25rem; }
+.ai-setup-switch .browser-voice-agent-switch { flex: none; margin-left: 0; }
+.ai-setup-switch small { display: block; opacity: 0.75; }
+.ai-setup-list { display: grid; gap: 0.5rem; }
+.ai-setup-job, .ai-setup-extra { display: grid; gap: 0.5rem; }
+.ai-setup-job label, .ai-setup-search { display: grid; gap: 0.25rem; }
+.ai-setup-job select, .ai-setup-job input, .ai-setup-search input { max-width: 100%; min-width: 0; }
+.ai-setup-extra { border-top: 1px solid #294354; padding-top: 0.75rem; }
+.ai-setup-check { font-size: 0.85rem; opacity: 0.85; }
+.ai-setup-check.is-pass { color: #73efd6; opacity: 1; }
+.ai-setup-check.is-fail { color: #ff8b8b; opacity: 1; }
+.ai-setup-summary { display: grid; gap: 0.6rem; list-style: none; margin: 0; padding: 0; }
+.ai-setup-summary li {
+  align-items: center; border: 1px solid #294354; border-radius: 10px; display: grid; gap: 0.35rem 0.75rem;
+  grid-template-columns: minmax(8rem, 12rem) 1fr auto; padding: 0.6rem 0.8rem;
+}
+.ai-setup-summary li > .browser-voice-inline-actions { grid-column: 2 / 3; }
+.ai-setup-summary li > .browser-voice-text-action { grid-column: 3; grid-row: 1; justify-self: end; }
+.ai-setup-summary li small { opacity: 0.8; }
+.ai-setup-footer { flex-wrap: wrap; }
+.ai-setup :is(input, select, textarea), .ai-setup-summary-panel select {
+  background: rgba(5, 25, 43, 0.9); border: 1px solid rgba(137, 165, 194, 0.35); border-radius: 9px;
+  color: var(--b0r-text, #edf5fc); font: inherit; min-width: 0; padding: 10px 12px;
+}
+.ai-setup form.browser-voice-form { max-width: 40rem; }
+.ai-setup-account { grid-template-columns: minmax(0, 1fr) auto; min-height: 0; }
+.ai-setup-account > span:first-child { display: grid; gap: 5px; min-width: 0; }
+.ai-setup-account > .browser-voice-inline-actions { align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 640px) {
+  .ai-setup-summary li { grid-template-columns: 1fr auto; }
+  .ai-setup-summary li > span:first-of-type { grid-column: 1 / -1; }
+  .ai-setup-summary li > .browser-voice-inline-actions { grid-column: 1 / -1; flex-wrap: wrap; }
+  .ai-setup-summary li > .browser-voice-text-action { grid-column: 2; }
+  .ai-setup-account { grid-template-columns: minmax(0, 1fr); }
+}
+:root[data-theme="aurora"] .ai-setup-steps li[aria-current="step"] { color: #fff; }
+:root[data-theme="aurora"] .ai-setup :is(input, select, textarea) { background: rgba(255, 255, 255, 0.658); border-color: rgba(18, 18, 22, 0.16); color: inherit; }
+:root[data-theme="aurora"] .ai-setup-summary li, :root[data-theme="aurora"] .ai-setup-extra { border-color: rgb(0 0 0 / 12%); }

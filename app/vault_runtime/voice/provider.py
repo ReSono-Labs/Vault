@@ -3,7 +3,7 @@ from __future__ import annotations
 from app.vault_runtime.commands.tools import CHAT_ONLY_TOOL_NAMES
 
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Mapping, Protocol
 
 from app.vault_runtime.local_identity.models import LocalPrincipal
 from app.vault_runtime.system_agents.inventory import AgentKind
@@ -33,6 +33,10 @@ class ProviderDescriptor:
 class ProviderCredential:
     value: str = field(repr=False)
     auth_method: str = "api_key"
+    # A custom or local OpenAI-compatible server's address (vault_ai_custom_endpoints).
+    base_url: str | None = None
+    # any-llm cloud accounts: non-secret settings such as region, project and location.
+    settings: Mapping[str, str] | None = None
 
     def __post_init__(self) -> None:
         if not self.value:
@@ -169,6 +173,11 @@ class VoiceSessionCoordinator:
 
     def provider_descriptors(self) -> tuple[ProviderDescriptor, ...]:
         return self._providers.descriptors()
+
+    @property
+    def realtime_providers(self) -> ProviderRegistry:
+        """The realtime adapters (AI setup's voice and transcription checks use them)."""
+        return self._providers
 
     def start(
         self,

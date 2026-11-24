@@ -45,6 +45,7 @@ from app.vault_runtime.local_identity.repository import LocalIdentityRepository
 from app.vault_runtime.local_identity.service import LocalIdentityService
 from app.vault_runtime.memory.repository import MemoryRepository
 from app.vault_runtime.migrations import run as run_migrations
+from app.vault_runtime.decision_routing.openai_transport import routing_transport_factory
 from app.vault_runtime.live_memory.preferences import LiveMemoryPreferenceRepository
 from app.vault_runtime.memory.service import MemoryService
 from app.vault_runtime.memory.tools import register_memory_tools
@@ -103,6 +104,8 @@ def build_local_app(config: VaultLocalApiConfig) -> VaultLocalApiApp:
     workspace_storage.ensure_root()
     # The schema comes only from numbered migrations, applied once under an advisory lock.
     run_migrations(database_url, storage=workspace_storage)
+    from app.vault_runtime import model_usage
+    model_usage.configure(model_usage.UsageRecorder(database_url=database_url))
     identity_repository = LocalIdentityRepository(database_url=database_url)
     live_memory_preferences = LiveMemoryPreferenceRepository(database_url=database_url)
     storage_identities = identity_repository.active_storage_identities()
@@ -605,11 +608,12 @@ def build_local_app(config: VaultLocalApiConfig) -> VaultLocalApiApp:
         conversation_runtime.genui_feedback = GenuiFeedbackStore(database_url=database_url,
             embedder_factory=memory_service._embedder_factory)
     if config.genui_enabled and config.genui_presentation_hints:
-        from app.vault_runtime.decision_routing.openai_transport import OpenAIDecisionTransport
-        # The hint uses the OpenAI Decisions API: skip it entirely without an OpenAI API key.
-        conversation_runtime.presentation_transport_factory = lambda principal: OpenAIDecisionTransport(
+        from app.vault_runtime.decision_routing.openai_transport import routing_available, routing_transport
+        # The hint uses the faster tool choice job (OpenAI Decisions by default); skip it entirely
+        # when that job has no account (no OpenAI API key) or AI setup turned it off.
+        conversation_runtime.presentation_transport_factory = lambda principal: routing_transport(
             credential_resolver=provider_credentials, principal=principal,
-        ) if provider_credentials.has_api_key(principal, "openai") else None
+        ) if routing_available(provider_credentials, principal) else None
     from app.vault_runtime.conversation.attachments import ConversationAttachments
     conversation_runtime.attachments=ConversationAttachments(database_url=database_url,storage=workspace_storage)
     from app.vault_runtime.memory.chat_learning import ChatMemoryLearning
@@ -638,7 +642,8 @@ def build_local_app(config: VaultLocalApiConfig) -> VaultLocalApiApp:
     conversation_runtime.preparation = ChatPreparationRuntime(database_url=database_url,
         store=conversation_runtime.store,memories=memory_service,preferences=live_memory_preferences,
         credentials=provider_credentials,catalog=catalog,authority=tool_authority,
-        user_ids=tuple({user_id for user_id,_ in storage_identities}), search=indexed_memory_search)
+        user_ids=tuple({user_id for user_id,_ in storage_identities}), search=indexed_memory_search,
+        transport_factory=routing_transport_factory())
     conversation_runtime.preparation.maintenance = memory_maintenance
     from app.vault_runtime.live_memory.tool_routing import ToolRoutingPreferences
     tool_routing = ToolRoutingPreferences(database_url=database_url, credentials=provider_credentials)
@@ -647,7 +652,7 @@ def build_local_app(config: VaultLocalApiConfig) -> VaultLocalApiApp:
     conversation_runtime.preparation.store=PreparationSources(conversation_runtime.store,voices)
     conversation_runtime.preparation.loader.context_identity=conversation_runtime.preparation.store.context_identity
     coordinator.live_preparation=lambda principal:live_memory_preferences.get(principal).enabled
-    coordinator.transcription_available=lambda principal:provider_credentials.has_api_key(principal,"openai")
+    coordinator.transcription_available=lambda principal:provider_credentials.transcription_enabled(principal)
     if config.decision_review_enabled:
         from app.vault_runtime.decision_routing.example_index import ActiveDecisionQueries
         from app.vault_runtime.memory_search.postgres import QueryOptions
@@ -674,7 +679,12 @@ def build_local_app(config: VaultLocalApiConfig) -> VaultLocalApiApp:
     conversation_runtime.voice_learning=voice_learning
     conversation_runtime.voice_decision_review=decision_review
     conversation_runtime.start_review_recovery(identity_repository.resolve_review_principal)
+    from app.vault_runtime.providers.checks import ModelChecks
+    model_checks = ModelChecks(database_url=database_url, credentials=provider_credentials,
+                               realtime_providers=coordinator.realtime_providers,
+                               embedder=lambda: embedding_factory("ai-setup", "check"))
     return VaultLocalApiApp(
+        model_checks=model_checks,
         store=PostgresVaultHealthStore.from_config(config), token=config.token,
         max_body_bytes=config.max_body_bytes, identity_service=identities,
         live_memory_preferences=live_memory_preferences,

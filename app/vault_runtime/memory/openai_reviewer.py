@@ -29,6 +29,8 @@ from app.vault_runtime.memory.contracts import (
 from app.vault_runtime.voice.credentials import VoiceProviderCredentialStore
 
 # Seconds to wait before each retry of a review call whose stream dropped or reset.
+from app.vault_runtime.providers import endpoint_for as _endpoint_for
+
 REVIEW_RETRY_WAITS = (2.0, 6.0)
 
 
@@ -124,12 +126,9 @@ class OpenAIMemoryReviewer:
         return self
 
     def model_identity(self):
-        selector=getattr(self._credentials,"selected_provider",None)
-        provider=selector(user_id=self._user_id,workspace_id=self._workspace_id) if selector else "openai"
-        options=dict(user_id=self._user_id,workspace_id=self._workspace_id)
-        if selector:
-            options['provider_key']=provider
-        _,model=self._credentials.background_access(**options)
+        from app.vault_runtime.providers.jobs import job_selection
+        provider,_credential,model=job_selection(self._credentials,user_id=self._user_id,
+            workspace_id=self._workspace_id,job="background")
         return provider,model
 
     def review(self, transcript: str) -> MemoryReview:
@@ -204,17 +203,10 @@ class OpenAIMemoryReviewer:
         """
         if not input_text.strip() or not instructions.strip() or not review_name.strip():
             raise ValueError("Structured review requires input, instructions and name.")
-        selector = getattr(self._credentials, "selected_provider", None)
-        provider_key = selector(user_id=self._user_id, workspace_id=self._workspace_id) if selector else "openai"
-        try:
-            credential, model = self._credentials.background_access(
-                user_id=self._user_id, workspace_id=self._workspace_id,
-                provider_key=provider_key,
-            )
-        except TypeError:
-            credential, model = self._credentials.background_access(
-                user_id=self._user_id, workspace_id=self._workspace_id,
-            )
+        from app.vault_runtime.providers.jobs import job_selection
+        # PROV-REGISTRY: reviews are Background work.
+        provider_key, credential, model = job_selection(
+            self._credentials, user_id=self._user_id, workspace_id=self._workspace_id, job="background")
         input_value=([dict(role='user',content=[dict(type='input_text',text=input_text),*self._input_parts])]
                      if self._input_parts else input_text)
         # Dropped or reset model streams are retried (2026-11-22: 27 decision reviews failed on
@@ -233,6 +225,14 @@ class OpenAIMemoryReviewer:
 
     def _review_once(self, credential, model, provider_key, input_text, input_value, *,
                      instructions, output_type, review_name):
+        from app.vault_runtime.model_usage import usage_scope
+        with usage_scope(getattr(self, "_user_id", None), getattr(self, "_workspace_id", None), review_name):
+            return self._review_once_scoped(credential, model, provider_key, input_text, input_value,
+                                            instructions=instructions, output_type=output_type,
+                                            review_name=review_name)
+
+    def _review_once_scoped(self, credential, model, provider_key, input_text, input_value, *,
+                            instructions, output_type, review_name):
         try:
             raw = self._review_gemini(
                 credential.value, model, input_text,
@@ -243,11 +243,11 @@ class OpenAIMemoryReviewer:
                 api_key=credential.value, model=model,
                 instructions=instructions,
                 input_text=input_value,
-                base_url=("https://api.x.ai/v1" if provider_key == "xai" else
-                          "https://chatgpt.com/backend-api/codex" if getattr(credential, "auth_method", "api_key") == "chatgpt_oauth" else None),
+                base_url=_endpoint_for(provider_key, credential).base_url,
                 reasoning_effort=self._reasoning_effort,
                 max_turns=4, agent_name=review_name,
                 output_type=output_type,
+                **_endpoint_for(provider_key, credential).runner_options(),
             )
         except Exception as exc:
             raise MemoryReviewProviderError(
@@ -288,6 +288,8 @@ class OpenAIMemoryReviewer:
         )
         response.raise_for_status()
         payload = response.json()
+        from app.vault_runtime import model_usage
+        model_usage.record("gemini", model, "review", model_usage.from_gemini_json(payload))
         response_text = payload["candidates"][0]["content"]["parts"][0]["text"]
         return output_type.model_validate_json(response_text)
 

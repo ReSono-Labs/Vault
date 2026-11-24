@@ -117,7 +117,9 @@ class VaultLocalApiApp(
         live_memory_invalidator: Callable[[LiveMemoryPreference], None] | None = None,
         decision_review=None,
         conversation_runtime=None,
+        model_checks=None,
     ) -> None:
+        self._model_checks = model_checks
         self._store = store
         self._token = token
         self._max_body_bytes = max(1024, max_body_bytes)

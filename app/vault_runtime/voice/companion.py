@@ -370,8 +370,12 @@ class CompanionVoiceService:
                  connect: Callable[[str, str], Any] = _default_connect,
                  hangup: Callable[[str, str], None] = _default_hangup,
                  connect_live: Callable[[str, str], Any] = _default_connect_live,
-                 max_seconds: int = MAX_SECONDS, idle_seconds: int = IDLE_SECONDS) -> None:
+                 max_seconds: int = MAX_SECONDS, idle_seconds: int = IDLE_SECONDS,
+                 job_access: Callable[..., Any] | None = None) -> None:
         self._coordinator, self._resolve, self._status = coordinator, credential_resolver, credential_status
+        # AI jobs (PROV-REGISTRY): the Voice job's account and model, and the Background job for the
+        # phone call's helper agent. None keeps today's OpenAI account and its saved models.
+        self._job_access = job_access
         self._tools, self._learning, self._recent_open = voice_tools, voice_learning, recent_session_open
         self._finish_close, self._greeting = finish_close, greeting
         self._preparation, self._live_enabled = preparation, live_enabled
@@ -394,6 +398,33 @@ class CompanionVoiceService:
         with self._lock:
             return next((c for c in self._calls.values() if not c.closed
                          and (c.principal.user_id, c.principal.workspace_id) == (user_id, workspace_id)), None)
+
+    def _voice_job(self, principal: Any):
+        """The saved Voice choice, or None (today's OpenAI account applies)."""
+        if self._job_access is None:
+            return None
+        access = self._job_access(user_id=principal.user_id, workspace_id=principal.workspace_id, job="voice")
+        return access if access.assigned else None
+
+    def _background_job(self, principal: Any):
+        if self._job_access is None:
+            return None
+        try:
+            access = self._job_access(user_id=principal.user_id, workspace_id=principal.workspace_id,
+                                      job="background")
+        except Exception:
+            return None   # The helper keeps the call's own sign-in.
+        return access if access.assigned else None
+
+    def voice_provider(self, principal: Any) -> str:
+        """The provider a phone call would use: the Voice job, else the selected provider."""
+        try:
+            if self._job_access is not None:
+                return str(self._job_access(user_id=principal.user_id, workspace_id=principal.workspace_id,
+                                            job="voice").provider_key)
+        except Exception:
+            return "unavailable"
+        return "openai"
 
     def readiness(self, principal: Any) -> str | None:
         """None when live voice can start, else a safe reason code."""
@@ -422,9 +453,13 @@ class CompanionVoiceService:
             self._calls[reservation] = CompanionCall(reservation, principal, "", "", None, 0, 0)
         try:
             status = self._status(principal, "openai")
-            credential = self._resolve(principal, "openai")
+            voice_job = self._voice_job(principal)
+            if voice_job is not None and voice_job.provider_key != "openai":
+                raise CompanionVoiceError("provider_unsupported")   # Phone calls use OpenAI Realtime.
+            credential = voice_job.credential if voice_job is not None else self._resolve(principal, "openai")
+            voice_model = voice_job.model if voice_job is not None else str(status.get("modelKey") or "gpt-realtime")
             started = self._coordinator.start(principal=principal, provider_key="openai",
-                model_key=str(status.get("modelKey") or "gpt-realtime"), connection_mode="webrtc",
+                model_key=voice_model, connection_mode="webrtc",
                 credential=credential, voice=str(status.get("voice") or "marin"),
                 offer_sdp=offer_sdp, server_controlled=True,
                 delegation_model=str(status.get("backgroundModelKey") or "") or None)
@@ -899,12 +934,24 @@ class CompanionVoiceService:
                 # puts in its instructions), so the agent can answer or act without searching first.
                 request += prepared
                 await call.live_prep.report_delivered(*call.live_prep.counts)
-            answer = await run_agent_turn(
-                api_key=call.token, model=call.delegation_model or "gpt-5.6-luna",
-                instructions=LIVE_BACKEND_PREAMBLE + call.backend_instructions, input_text=request,
-                base_url="https://chatgpt.com/backend-api/codex", reasoning_effort="low", max_turns=8,
-                agent_name="ReSono Voice backend", function_tools=[make_tool(d) for d in definitions],
-                cancel_requested=lambda: bool(call.closing))
+            from app.vault_runtime.model_usage import scope_for
+            from app.vault_runtime.providers import endpoint_for, text_endpoint
+            # The helper agent is Background work: its saved account and model when AI setup chose
+            # one, else the call's own ChatGPT sign-in and background model as before.
+            helper = await asyncio.to_thread(self._background_job, call.principal)
+            if helper is not None:
+                endpoint = endpoint_for(helper.provider_key, helper.credential)
+                access = dict(api_key=helper.credential.value, model=helper.model, base_url=endpoint.base_url,
+                              **endpoint.runner_options())
+            else:
+                access = dict(api_key=call.token, model=call.delegation_model or "gpt-5.6-luna",
+                              base_url=text_endpoint("openai", "chatgpt_oauth").base_url)
+            with scope_for(call.principal, "voice_delegation"):
+                answer = await run_agent_turn(
+                    **access, instructions=LIVE_BACKEND_PREAMBLE + call.backend_instructions, input_text=request,
+                    reasoning_effort="low", max_turns=8,
+                    agent_name="ReSono Voice backend", function_tools=[make_tool(d) for d in definitions],
+                    cancel_requested=lambda: bool(call.closing))
             result = str(answer or "").strip() or "That is done."
         except asyncio.CancelledError:
             return

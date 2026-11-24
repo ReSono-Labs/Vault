@@ -30,6 +30,10 @@ async def run_agent_turn(
     text_delta_sink: Callable[[str], None] | None = None,
     cancel_requested: Callable[[], bool] | None = None,
     model_api: str = "responses",
+    send_reasoning: bool = True,
+    usage_provider: str | None = None,
+    provider_key: str | None = None,
+    provider_settings: dict[str, str] | None = None,
 ) -> Any:
     """Run one OpenAI Agents SDK turn and return the final output text.
 
@@ -45,37 +49,44 @@ async def run_agent_turn(
     from openai.types.shared import Reasoning
 
     set_tracing_disabled(True)
-    client = AsyncOpenAI(
-        api_key=api_key,
-        base_url=base_url,
-        http_client=DefaultAsyncHttpxClient(),
-    )
-    if model_api not in {"responses", "chat_completions"}:
-        await client.close()
+    if model_api not in {"responses", "chat_completions", "any_llm"}:
         raise ValueError("Unsupported model API.")
-    provider = OpenAIProvider(openai_client=client, use_responses=model_api == "responses")
+    client = provider = None
+    agent_model: Any = model
+    if model_api == "any_llm":
+        # Anthropic, Bedrock, Vertex and Azure OpenAI (providers/any_llm_adapter.py).
+        from app.vault_runtime.providers.any_llm_adapter import build_model
+        agent_model = build_model(str(provider_key), model, api_key, base_url, provider_settings)
+    else:
+        client = AsyncOpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            http_client=DefaultAsyncHttpxClient(),
+        )
+        provider = OpenAIProvider(openai_client=client, use_responses=model_api == "responses")
     try:
         model_settings = ModelSettings(
             reasoning=Reasoning(effort=reasoning_effort, summary="auto")
-            if reasoning_effort != "none" else None,
+            if reasoning_effort != "none" and send_reasoning else None,
             store=False if base_url and model_api == "responses" else None,
         )
         agent = Agent(
             name=agent_name,
             instructions=instructions,
-            model=model,
+            model=agent_model,
             model_settings=model_settings,
             mcp_servers=[mcp_server] if mcp_server is not None else [],
             tools=function_tools or [],
             output_type=output_type,
         )
-        run_config = RunConfig(model_provider=provider)
+        run_config = RunConfig(model_provider=provider) if provider is not None else RunConfig()
         class ObservationHooks(RunHooks):
             async def on_llm_start(self, _context, _agent, _system_prompt, _input_items) -> None:
                 if cancel_requested is not None and cancel_requested():
                     raise asyncio.CancelledError()
 
             async def on_llm_end(self, _context, _agent, response) -> None:
+                _record_usage(base_url, model, agent_name, response, provider=usage_provider)
                 if model_response_sink is not None:
                     # A required source sink must succeed before the SDK can
                     # dispatch this response's tools. Never swallow capture loss.
@@ -140,8 +151,12 @@ async def run_agent_turn(
         )
         return result.final_output if output_type is not None else str(result.final_output)
     finally:
-        await provider.aclose()
-        await client.close()
+        if provider is not None:
+            await provider.aclose()
+        if client is not None:
+            await client.close()
+        if model_api == "any_llm":
+            await agent_model.close()
 
 
 def run_agent_turn_sync(**kwargs) -> str:
@@ -165,6 +180,17 @@ def build_openai_sdk_provider(*, api_key: str, base_url: str | None, model_api: 
         raise ValueError("Unsupported model API.")
     provider = OpenAIProvider(openai_client=client, use_responses=model_api == "responses")
     return client, provider
+
+
+def _record_usage(base_url: str | None, model: str, purpose: str, response: object, *,
+                  provider: str | None = None) -> None:
+    """Token usage for one model response (CACHE-USAGE); never raises into the run."""
+    from app.vault_runtime import model_usage
+    try:
+        model_usage.record(provider or model_usage.provider_for_base_url(base_url), model, purpose,
+                           model_usage.from_sdk_usage(getattr(response, "usage", None)))
+    except Exception:
+        pass
 
 
 def _observe(raw_responses: object, sink: Callable[[AgentTurnObservation], None] | None) -> None:

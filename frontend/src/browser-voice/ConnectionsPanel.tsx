@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { localApi, type CalendarAccount, type LocalExtension, type MailAccount, type VoiceProviderStatus } from "@/browser-voice/localApi";
+import { localApi, type CalendarAccount, type LocalExtension, type MailAccount } from "@/browser-voice/localApi";
+import { AiSetupSummaryPanel } from "@/browser-voice/ai-setup/AiSetupSummaryPanel";
 import { McpPackageSetup } from "@/browser-voice/McpPackageSetup";
 import { importMcpPackageFile, mcpPackageRemoveMessage } from "@/browser-voice/mcpPackageFlow";
 import { BrowserVoiceConnectionCategoryIcon } from "@/browser-voice/presentation/BrowserVoiceIcons";
@@ -25,17 +26,10 @@ function setDialogOpen(dialog: HTMLDialogElement, open: boolean) {
   }
 }
 
-export function ConnectionsPanel() {
+export function ConnectionsPanel({ isOwner = true }: { isOwner?: boolean }) {
   const [activeTab, setActiveTab] = useState<ConnectionTab>("provider");
   const [items, setItems] = useState<LocalExtension[]>([]);
   const [safeMode, setSafeMode] = useState(true);
-  const [provider, setProvider] = useState<VoiceProviderStatus | null>(null);
-  const [providers, setProviders] = useState<VoiceProviderStatus[]>([]);
-  const [providerKey, setProviderKey] = useState("openai");
-  const [apiKey, setApiKey] = useState("");
-  const [modelKey, setModelKey] = useState("gpt-realtime");
-  const [voice, setVoice] = useState("alloy");
-  const [backgroundModelKey, setBackgroundModelKey] = useState("gpt-5.6-sol");
   const [mailAccounts, setMailAccounts] = useState<MailAccount[]>([]);
   const [calendarAccounts, setCalendarAccounts] = useState<CalendarAccount[]>([]);
   const [showMailForm, setShowMailForm] = useState(false);
@@ -44,7 +38,6 @@ export function ConnectionsPanel() {
   const [mailError, setMailError] = useState<string | null>(null);
   const [calendarError, setCalendarError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [oauthMessage, setOauthMessage] = useState<string | null>(null);
   const [openMcp, setOpenMcp] = useState<LocalExtension | null>(null);
   const [mcpMessage, setMcpMessage] = useState<string | null>(null);
   const [mcpWorking, setMcpWorking] = useState(false);
@@ -62,21 +55,6 @@ export function ConnectionsPanel() {
     setDialogOpen(dialog, showCalendarForm);
   }, [showCalendarForm]);
   useEffect(() => {
-    const providerCatalog = localApi.providers().catch(async () => {
-      const fallback = await localApi.voiceProvider("openai");
-      return { selectedProviderKey: "openai", items: [{ ...fallback, displayName: "OpenAI", connectionMode: "webrtc" as const, protocol: "openai-realtime", selected: true }] };
-    });
-    providerCatalog
-      .then((catalog) => {
-        const currentProvider = catalog.items.find((item) => item.providerKey === catalog.selectedProviderKey) ?? catalog.items[0];
-        setProviders(catalog.items);
-        setProviderKey(currentProvider.providerKey);
-        setProvider(currentProvider);
-        setModelKey(currentProvider.modelKey);
-        setVoice(currentProvider.voice);
-        setBackgroundModelKey(currentProvider.backgroundModelKey);
-      })
-      .catch((caught) => setError(caught instanceof Error ? caught.message : "AI provider settings could not be loaded."));
     localApi.extensions().then((result) => setItems(result.items.filter((item) => item.kind === "mcp"))).catch(() => undefined);
     localApi.extensionRuntime().then((runtime) => setSafeMode(runtime.safeMode)).catch(() => undefined);
     localApi.mailAccounts().then((mail) => setMailAccounts(mail.items)).catch(() => undefined);
@@ -85,115 +63,6 @@ export function ConnectionsPanel() {
   async function toggleSafeMode() {
     try { const next = !safeMode; await localApi.safeMode(next); setSafeMode(next); }
     catch (caught) { setError(caught instanceof Error ? caught.message : "Safe mode could not be changed."); }
-  }
-  async function saveProvider(event: FormEvent) {
-    event.preventDefault();
-    try {
-      const payload: {
-        modelKey: string;
-        backgroundModelKey: string;
-        voice: string;
-        apiKey?: string;
-      } = {
-        modelKey,
-        backgroundModelKey,
-        voice: providerKey === "gemini" ? "Kore" : providerKey === "xai" ? "eve" : "marin",
-      };
-      if (apiKey.trim()) payload.apiKey = apiKey.trim();
-      const current = await localApi.setVoiceProvider(providerKey, payload);
-      // The save reply is status only (no model lists); merge it so Voice model stays a dropdown.
-      setProvider((previous) => ({ ...previous, ...current, displayName: previous?.displayName ?? current.displayName, configured: true, selected: true }));
-      setProviders((items) => items.map((item) => item.providerKey === providerKey ? { ...item, ...current, configured: true, selected: true } : { ...item, selected: false }));
-      setApiKey("");
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "Voice provider could not be saved."); }
-  }
-  function chooseProvider(nextKey: string) {
-    const next = providers.find((item) => item.providerKey === nextKey);
-    if (!next) return;
-    setProviderKey(nextKey); setProvider(next);
-    setModelKey(next.modelKey); setBackgroundModelKey(next.backgroundModelKey); setVoice(next.voice);
-  }
-  async function useProvider() {
-    try {
-      await localApi.selectProvider(providerKey);
-      setProviders((items) => items.map((item) => ({ ...item, selected: item.providerKey === providerKey })));
-      setProvider((current) => current ? { ...current, selected: true } : current);
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "AI provider could not be selected."); }
-  }
-  async function connectOAuth() {
-    setError(null); setOauthMessage(null);
-    try {
-      if (provider?.oauthConnected && provider.authMethod === "api_key") {
-        const method = providerKey === "openai" ? "chatgpt_oauth" : providerKey === "xai" ? "xai_oauth" : "gemini_oauth";
-        const current = await localApi.selectProviderAuth(providerKey, method);
-        setProvider({ ...provider, ...current });
-        setProviders((items) => items.map((item) => item.providerKey === providerKey ? { ...item, ...current } : item));
-        setOauthMessage(`${providerKey === "openai" ? "ChatGPT" : providerKey === "xai" ? "xAI" : "Gemini"} OAuth selected.`);
-        return;
-      }
-      if (providerKey === "openai") {
-        const started = await localApi.startChatGptOAuth();
-        window.open(started.verificationUrl, "_blank", "noopener,noreferrer");
-        setOauthMessage(`Enter code ${started.userCode} in the ChatGPT window.`);
-        const deadline = started.expiresAt * 1000;
-        while (Date.now() < deadline) {
-          await new Promise((resolve) => window.setTimeout(resolve, started.pollIntervalSeconds * 1000));
-          const result = await localApi.pollChatGptOAuth(started.authSessionId);
-          if (result.status === "completed") {
-            const current = await localApi.voiceProvider("openai");
-            setProvider({ ...provider, ...current, configured: true, selected: true });
-            setProviders((items) => items.map((item) => item.providerKey === "openai" ? { ...item, ...current, configured: true, selected: true } : { ...item, selected: false }));
-            setOauthMessage("ChatGPT OAuth connected."); return;
-          }
-        }
-        throw new Error("ChatGPT OAuth expired. Try again.");
-      }
-      if (providerKey === "xai") {
-        const started = await localApi.startXaiOAuth();
-        window.open(started.verificationUrl, "_blank", "noopener,noreferrer");
-        setOauthMessage(`Approve xAI access. Code ${started.userCode}. SuperGrok or X Premium+ is required.`);
-        const deadline = started.expiresAt * 1000;
-        while (Date.now() < deadline) {
-          await new Promise((resolve) => window.setTimeout(resolve, started.pollIntervalSeconds * 1000));
-          const result = await localApi.pollXaiOAuth(started.authSessionId);
-          if (result.status === "completed") {
-            const current = await localApi.voiceProvider("xai");
-            setProvider({ ...provider, ...current, configured: true, selected: true });
-            setProviders((items) => items.map((item) => item.providerKey === "xai" ? { ...item, ...current, configured: true, selected: true } : { ...item, selected: false }));
-            setOauthMessage("xAI OAuth connected."); return;
-          }
-        }
-        throw new Error("xAI OAuth expired. Try again.");
-      }
-      if (providerKey === "gemini") {
-        const redirectUri = `${window.location.origin}/providers/gemini/oauth/callback`;
-        const started = await localApi.startGeminiOAuth(redirectUri);
-        window.location.assign(started.authorizationUrl);
-      }
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "OAuth could not be connected."); }
-  }
-  // Both a saved API key and OAuth can stay connected; this chooses which one the conversation uses.
-  // Live transcription uses the API key either way; Web search follows the selected method.
-  async function switchMethod() {
-    if (!provider) return;
-    setError(null); setOauthMessage(null);
-    const oauthMethod = providerKey === "openai" ? "chatgpt_oauth" : providerKey === "xai" ? "xai_oauth" : "gemini_oauth";
-    const next = provider.authMethod === "api_key" ? oauthMethod : "api_key";
-    try {
-      const current = await localApi.selectProviderAuth(providerKey, next);
-      setProvider({ ...provider, ...current });
-      setProviders((items) => items.map((item) => item.providerKey === providerKey ? { ...item, ...current } : item));
-      setOauthMessage(next === "api_key" ? "API key selected." : "OAuth selected.");
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "Connection could not be switched."); }
-  }
-  async function disconnectOAuth() {
-    setError(null); setOauthMessage(null);
-    try {
-      const current = await localApi.disconnectProviderOAuth(providerKey);
-      setProvider({ ...provider, ...current });
-      setProviders((items) => items.map((item) => item.providerKey === providerKey ? { ...item, ...current } : item));
-      setOauthMessage("OAuth disconnected.");
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "OAuth could not be disconnected."); }
   }
   async function connectMail(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setMailError(null);
@@ -279,31 +148,12 @@ export function ConnectionsPanel() {
       setMcpWorking(false);
     }
   }
-  const voiceModelOptions = provider?.voiceModels ?? [];
-  const catalogTextModels = provider?.textModels ?? [];
-  const backgroundModelOptions = Array.from(new Set([
-    backgroundModelKey,
-    ...(catalogTextModels.length
-      ? catalogTextModels
-      : providerKey === "openai" ? ["gpt-5.6-sol", "gpt-5.6-luna"]
-      : providerKey === "gemini" ? ["gemini-2.5-pro"]
-      : providerKey === "xai" ? ["grok-4.6", "grok-4-0709"] : []),
-  ].filter(Boolean)));
   return (
     <section className="browser-voice-connections" aria-labelledby="connections-title">
       <PageHeader description="Accounts and providers available to this local Vault." eyebrow="Connections" title="Connected services" titleId="connections-title" />
       <Tabs idPrefix="connections" label="Connection types" onChange={setActiveTab} tabs={CONNECTION_TABS} value={activeTab} />
       {activeTab === "provider" ? <section aria-labelledby="connections-provider-tab" className="browser-voice-management-section browser-voice-connection-tab-panel" id="connections-provider-panel" role="tabpanel">
-      <div className="browser-voice-section-head"><div><h3>Provider settings</h3><p>The selected provider runs Voice and all background AI work. Embeddings remain separate.</p></div><span className={`browser-voice-state ${provider?.configured ? "is-ready" : ""}`}>{provider?.selected ? "Selected" : provider?.configured ? "Configured" : "Needs setup"}</span></div>
-      <form className="browser-voice-form is-two-column" onSubmit={(event) => void saveProvider(event)}>
-        <p className="browser-voice-form-note">{provider?.oauthConnected && provider.authMethod !== "api_key" ? "OAuth is active. An API key saved here is used for live transcription. Leave it blank to save model and voice settings only." : "The API key is encrypted locally and is never returned to the browser."}</p>
-        <label><span>AI provider</span><select aria-label="AI provider" onChange={(event) => chooseProvider(event.target.value)} value={providerKey}>{providers.map((item) => <option key={item.providerKey} value={item.providerKey}>{item.displayName ?? item.providerKey}</option>)}</select></label>
-        <label><span>{provider?.displayName ?? "Provider"} API key</span><input autoComplete="off" onChange={(event) => setApiKey(event.target.value)} placeholder={provider?.oauthConnected && provider.authMethod !== "api_key" ? "Optional — used for live transcription" : undefined} required={!(provider?.oauthConnected && provider.authMethod !== "api_key")} type="password" value={apiKey} /></label>
-        <label><span>Voice model</span>{voiceModelOptions.length ? <select onChange={(event) => setModelKey(event.target.value)} value={modelKey}>{voiceModelOptions.map((item) => <option key={item} value={item}>{item}</option>)}</select> : <input onChange={(event) => setModelKey(event.target.value)} required value={modelKey} />}</label>
-        <label><span>Background text model</span><select onChange={(event) => setBackgroundModelKey(event.target.value)} value={backgroundModelKey}>{backgroundModelOptions.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
-        {providerKey === "openai" || providerKey === "gemini" || providerKey === "xai" ? <div className="browser-voice-inline-actions">{provider?.oauthConnected ? <button className="browser-voice-pill" onClick={() => void disconnectOAuth()} type="button">Disconnect OAuth</button> : <button className="browser-voice-pill" onClick={() => void connectOAuth()} type="button">{providerKey === "openai" ? "ChatGPT OAuth" : providerKey === "xai" ? "xAI OAuth" : "Gemini OAuth"}</button>}{provider?.oauthConnected && provider.apiKeyConnected ? <button className="browser-voice-pill" onClick={() => void switchMethod()} type="button">{provider.authMethod === "api_key" ? "Use OAuth" : "Use API key"}</button> : null}{oauthMessage ? <span className="browser-voice-form-note" role="status">{oauthMessage}</span> : null}</div> : null}
-        <div className="browser-voice-inline-actions"><button className="browser-voice-submit" type="submit">Save settings</button>{provider?.configured && !provider.selected ? <button className="browser-voice-pill" onClick={() => void useProvider()} type="button">Use provider</button> : null}</div>
-      </form>
+      <AiSetupSummaryPanel isOwner={isOwner} />
       </section> : null}
       {activeTab === "calendar" ? <section aria-labelledby="connections-calendar-tab" className="browser-voice-management-section browser-voice-connection-tab-panel" id="connections-calendar-panel" role="tabpanel">
       <div className="browser-voice-section-head"><div><h3>Calendar accounts</h3><p>Connect read-only ICS feeds or CalDAV calendars to this workspace.</p></div><button className="browser-voice-submit" onClick={() => { setCalendarError(null); setShowCalendarForm(true); }} type="button">Add calendar</button></div>

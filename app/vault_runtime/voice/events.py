@@ -56,6 +56,10 @@ class VoiceProviderEventCapture:
                     )
         except MemoryTranscriptConflictError as exc:
             raise VoiceSessionConflictError(str(exc)) from exc
+        if event.accepted and isinstance(payload, dict):
+            from app.vault_runtime import model_usage
+            model_usage.record_voice_event(user_id=user_id, workspace_id=workspace_id,
+                                           voice_session_id=voice_session_id, payload=payload)
         if (
             self._background_coordinator is not None
             and transcript_text is not None

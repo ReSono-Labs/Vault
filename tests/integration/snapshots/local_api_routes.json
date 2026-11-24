@@ -9490,7 +9490,8 @@
        ]
       }
      ],
-     "selectedProviderKey": "openai"
+     "selectedProviderKey": "openai",
+     "voice": null
     },
     "status": 200
    },
@@ -9606,9 +9607,1007 @@
        ]
       }
      ],
+     "selectedProviderKey": "openai",
+     "voice": null
+    },
+    "status": 200
+   }
+  },
+  {
+   "anonymous": {
+    "headers": [],
+    "payload": {
+     "error": {
+      "code": "local_session_invalid",
+      "message": "Local session is required."
+     }
+    },
+    "status": 403
+   },
+   "auth": "session",
+   "csrf": false,
+   "owner": {
+    "headers": [],
+    "payload": {
+     "accounts": [],
+     "catalogFetched": "2026-11-24",
+     "checks": [],
+     "effective": {
+      "assistant": {
+       "unavailable": true
+      },
+      "background": {
+       "unavailable": true
+      },
+      "embeddings": {
+       "assigned": false,
+       "modelKey": null,
+       "providerKey": "builtin"
+      },
+      "routing": {
+       "assigned": false,
+       "off": true
+      },
+      "transcription": {
+       "authMethod": "api_key",
+       "modelKey": "gpt-live-transcribe",
+       "on": false,
+       "providerKey": "openai"
+      },
+      "voice": {
+       "unavailable": true
+      },
+      "web_search": {
+       "unavailable": true
+      }
+     },
+     "jobs": {
+      "assistant": null,
+      "background": null,
+      "embeddings": null,
+      "routing": null,
+      "transcription": null,
+      "voice": null,
+      "web_search": null
+     },
      "selectedProviderKey": "openai"
     },
     "status": 200
+   },
+   "route": "GET /providers/ai-setup",
+   "target": "/providers/ai-setup",
+   "wrongCsrf": {
+    "headers": [],
+    "payload": {
+     "accounts": [],
+     "catalogFetched": "2026-11-24",
+     "checks": [],
+     "effective": {
+      "assistant": {
+       "unavailable": true
+      },
+      "background": {
+       "unavailable": true
+      },
+      "embeddings": {
+       "assigned": false,
+       "modelKey": null,
+       "providerKey": "builtin"
+      },
+      "routing": {
+       "assigned": false,
+       "off": true
+      },
+      "transcription": {
+       "authMethod": "api_key",
+       "modelKey": "gpt-live-transcribe",
+       "on": false,
+       "providerKey": "openai"
+      },
+      "voice": {
+       "unavailable": true
+      },
+      "web_search": {
+       "unavailable": true
+      }
+     },
+     "jobs": {
+      "assistant": null,
+      "background": null,
+      "embeddings": null,
+      "routing": null,
+      "transcription": null,
+      "voice": null,
+      "web_search": null
+     },
+     "selectedProviderKey": "openai"
+    },
+    "status": 200
+   }
+  },
+  {
+   "anonymous": {
+    "headers": [],
+    "payload": {
+     "error": {
+      "code": "local_session_invalid",
+      "message": "Local session is required."
+     }
+    },
+    "status": 403
+   },
+   "auth": "session",
+   "csrf": false,
+   "owner": {
+    "headers": [],
+    "payload": {
+     "items": [
+      {
+       "adapter": "openai_compatible",
+       "baseUrl": "https://api.groq.com/openai/v1",
+       "doc": "https://console.groq.com/docs/models",
+       "models": 14,
+       "name": "Groq",
+       "needsAddress": false,
+       "providerKey": "groq",
+       "reachable": true,
+       "secretLabel": "<secret>",
+       "settings": []
+      }
+     ]
+    },
+    "status": 200
+   },
+   "route": "GET /providers/ai-setup/catalog",
+   "target": "/providers/ai-setup/catalog?q=groq",
+   "wrongCsrf": {
+    "headers": [],
+    "payload": {
+     "items": [
+      {
+       "adapter": "openai_compatible",
+       "baseUrl": "https://api.groq.com/openai/v1",
+       "doc": "https://console.groq.com/docs/models",
+       "models": 14,
+       "name": "Groq",
+       "needsAddress": false,
+       "providerKey": "groq",
+       "reachable": true,
+       "secretLabel": "<secret>",
+       "settings": []
+      }
+     ]
+    },
+    "status": 200
+   }
+  },
+  {
+   "anonymous": {
+    "headers": [],
+    "payload": {
+     "error": {
+      "code": "local_session_invalid",
+      "message": "Local session is required."
+     }
+    },
+    "status": 403
+   },
+   "auth": "session",
+   "csrf": false,
+   "owner": {
+    "headers": [],
+    "payload": {
+     "items": [
+      {
+       "contextLimit": 4096,
+       "costCacheRead": null,
+       "costInput": 0.0,
+       "costOutput": 0.0,
+       "input": [
+        "text"
+       ],
+       "modelKey": "allam-2-7b",
+       "name": "ALLaM-2-7b",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 4096,
+       "providerKey": "groq",
+       "reasoning": false,
+       "releaseDate": "2025-01-23",
+       "source": "catalog",
+       "structuredOutput": null,
+       "toolCall": false
+      },
+      {
+       "contextLimit": 4000,
+       "costCacheRead": null,
+       "costInput": null,
+       "costOutput": null,
+       "input": [
+        "text"
+       ],
+       "modelKey": "canopylabs/orpheus-arabic-saudi",
+       "name": "Canopy Labs Orpheus Arabic Saudi",
+       "openWeights": false,
+       "output": [
+        "audio"
+       ],
+       "outputLimit": 50000,
+       "providerKey": "groq",
+       "reasoning": false,
+       "releaseDate": "2025-12-16",
+       "source": "catalog",
+       "structuredOutput": null,
+       "toolCall": false
+      },
+      {
+       "contextLimit": 4000,
+       "costCacheRead": null,
+       "costInput": null,
+       "costOutput": null,
+       "input": [
+        "text"
+       ],
+       "modelKey": "canopylabs/orpheus-v1-english",
+       "name": "Canopy Labs Orpheus V1 English",
+       "openWeights": false,
+       "output": [
+        "audio"
+       ],
+       "outputLimit": 50000,
+       "providerKey": "groq",
+       "reasoning": false,
+       "releaseDate": "2025-12-19",
+       "source": "catalog",
+       "structuredOutput": null,
+       "toolCall": false
+      },
+      {
+       "contextLimit": 131072,
+       "costCacheRead": null,
+       "costInput": 0.05,
+       "costOutput": 0.08,
+       "input": [
+        "text"
+       ],
+       "modelKey": "llama-3.1-8b-instant",
+       "name": "Llama 3.1 8B",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 131072,
+       "providerKey": "groq",
+       "reasoning": false,
+       "releaseDate": "2024-07-23",
+       "source": "catalog",
+       "structuredOutput": null,
+       "toolCall": true
+      },
+      {
+       "contextLimit": 131072,
+       "costCacheRead": null,
+       "costInput": 0.59,
+       "costOutput": 0.79,
+       "input": [
+        "text"
+       ],
+       "modelKey": "llama-3.3-70b-versatile",
+       "name": "Llama 3.3 70B",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 32768,
+       "providerKey": "groq",
+       "reasoning": false,
+       "releaseDate": "2024-12-06",
+       "source": "catalog",
+       "structuredOutput": null,
+       "toolCall": true
+      },
+      {
+       "contextLimit": 512,
+       "costCacheRead": null,
+       "costInput": 0.03,
+       "costOutput": 0.03,
+       "input": [
+        "text"
+       ],
+       "modelKey": "meta-llama/llama-prompt-guard-2-22m",
+       "name": "Llama Prompt Guard 2 22M",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 512,
+       "providerKey": "groq",
+       "reasoning": false,
+       "releaseDate": "2025-04-29",
+       "source": "catalog",
+       "structuredOutput": null,
+       "toolCall": false
+      },
+      {
+       "contextLimit": 512,
+       "costCacheRead": null,
+       "costInput": 0.04,
+       "costOutput": 0.04,
+       "input": [
+        "text"
+       ],
+       "modelKey": "meta-llama/llama-prompt-guard-2-86m",
+       "name": "Prompt Guard 2 86M",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 512,
+       "providerKey": "groq",
+       "reasoning": false,
+       "releaseDate": "2025-04-29",
+       "source": "catalog",
+       "structuredOutput": null,
+       "toolCall": false
+      },
+      {
+       "contextLimit": 131072,
+       "costCacheRead": 0.075,
+       "costInput": 0.15,
+       "costOutput": 0.6,
+       "input": [
+        "text"
+       ],
+       "modelKey": "openai/gpt-oss-120b",
+       "name": "GPT OSS 120B",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 65536,
+       "providerKey": "groq",
+       "reasoning": true,
+       "releaseDate": "2025-08-05",
+       "source": "catalog",
+       "structuredOutput": true,
+       "toolCall": true
+      },
+      {
+       "contextLimit": 131072,
+       "costCacheRead": 0.0375,
+       "costInput": 0.075,
+       "costOutput": 0.3,
+       "input": [
+        "text"
+       ],
+       "modelKey": "openai/gpt-oss-20b",
+       "name": "GPT OSS 20B",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 65536,
+       "providerKey": "groq",
+       "reasoning": true,
+       "releaseDate": "2025-08-05",
+       "source": "catalog",
+       "structuredOutput": true,
+       "toolCall": true
+      },
+      {
+       "contextLimit": 131072,
+       "costCacheRead": 0.0375,
+       "costInput": 0.075,
+       "costOutput": 0.3,
+       "input": [
+        "text"
+       ],
+       "modelKey": "openai/gpt-oss-safeguard-20b",
+       "name": "Safety GPT OSS 20B",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 65536,
+       "providerKey": "groq",
+       "reasoning": true,
+       "releaseDate": "2025-10-29",
+       "source": "catalog",
+       "structuredOutput": true,
+       "toolCall": true
+      },
+      {
+       "contextLimit": 131072,
+       "costCacheRead": 0.3,
+       "costInput": 0.6,
+       "costOutput": 3.0,
+       "input": [
+        "text",
+        "image"
+       ],
+       "modelKey": "qwen/qwen3.6-27b",
+       "name": "Qwen3.6 27B",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 16384,
+       "providerKey": "groq",
+       "reasoning": true,
+       "releaseDate": "2026-04-22",
+       "source": "catalog",
+       "structuredOutput": true,
+       "toolCall": true
+      },
+      {
+       "contextLimit": 131072,
+       "costCacheRead": null,
+       "costInput": 0.8,
+       "costOutput": 4.0,
+       "input": [
+        "text",
+        "image"
+       ],
+       "modelKey": "qwen/qwen3.8-27b",
+       "name": "Qwen3.8 27B",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 16384,
+       "providerKey": "groq",
+       "reasoning": true,
+       "releaseDate": "2026-08-14",
+       "source": "catalog",
+       "structuredOutput": true,
+       "toolCall": true
+      },
+      {
+       "contextLimit": 448,
+       "costCacheRead": null,
+       "costInput": null,
+       "costOutput": null,
+       "input": [
+        "audio"
+       ],
+       "modelKey": "whisper-large-v3",
+       "name": "Whisper",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 448,
+       "providerKey": "groq",
+       "reasoning": false,
+       "releaseDate": "2023-11-06",
+       "source": "catalog",
+       "structuredOutput": null,
+       "toolCall": false
+      },
+      {
+       "contextLimit": 448,
+       "costCacheRead": null,
+       "costInput": null,
+       "costOutput": null,
+       "input": [
+        "audio"
+       ],
+       "modelKey": "whisper-large-v3-turbo",
+       "name": "Whisper Large V3 Turbo",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 448,
+       "providerKey": "groq",
+       "reasoning": false,
+       "releaseDate": "2024-10-01",
+       "source": "catalog",
+       "structuredOutput": null,
+       "toolCall": false
+      }
+     ]
+    },
+    "status": 200
+   },
+   "route": "GET /providers/ai-setup/models",
+   "target": "/providers/ai-setup/models?providerKey=groq",
+   "wrongCsrf": {
+    "headers": [],
+    "payload": {
+     "items": [
+      {
+       "contextLimit": 4096,
+       "costCacheRead": null,
+       "costInput": 0.0,
+       "costOutput": 0.0,
+       "input": [
+        "text"
+       ],
+       "modelKey": "allam-2-7b",
+       "name": "ALLaM-2-7b",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 4096,
+       "providerKey": "groq",
+       "reasoning": false,
+       "releaseDate": "2025-01-23",
+       "source": "catalog",
+       "structuredOutput": null,
+       "toolCall": false
+      },
+      {
+       "contextLimit": 4000,
+       "costCacheRead": null,
+       "costInput": null,
+       "costOutput": null,
+       "input": [
+        "text"
+       ],
+       "modelKey": "canopylabs/orpheus-arabic-saudi",
+       "name": "Canopy Labs Orpheus Arabic Saudi",
+       "openWeights": false,
+       "output": [
+        "audio"
+       ],
+       "outputLimit": 50000,
+       "providerKey": "groq",
+       "reasoning": false,
+       "releaseDate": "2025-12-16",
+       "source": "catalog",
+       "structuredOutput": null,
+       "toolCall": false
+      },
+      {
+       "contextLimit": 4000,
+       "costCacheRead": null,
+       "costInput": null,
+       "costOutput": null,
+       "input": [
+        "text"
+       ],
+       "modelKey": "canopylabs/orpheus-v1-english",
+       "name": "Canopy Labs Orpheus V1 English",
+       "openWeights": false,
+       "output": [
+        "audio"
+       ],
+       "outputLimit": 50000,
+       "providerKey": "groq",
+       "reasoning": false,
+       "releaseDate": "2025-12-19",
+       "source": "catalog",
+       "structuredOutput": null,
+       "toolCall": false
+      },
+      {
+       "contextLimit": 131072,
+       "costCacheRead": null,
+       "costInput": 0.05,
+       "costOutput": 0.08,
+       "input": [
+        "text"
+       ],
+       "modelKey": "llama-3.1-8b-instant",
+       "name": "Llama 3.1 8B",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 131072,
+       "providerKey": "groq",
+       "reasoning": false,
+       "releaseDate": "2024-07-23",
+       "source": "catalog",
+       "structuredOutput": null,
+       "toolCall": true
+      },
+      {
+       "contextLimit": 131072,
+       "costCacheRead": null,
+       "costInput": 0.59,
+       "costOutput": 0.79,
+       "input": [
+        "text"
+       ],
+       "modelKey": "llama-3.3-70b-versatile",
+       "name": "Llama 3.3 70B",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 32768,
+       "providerKey": "groq",
+       "reasoning": false,
+       "releaseDate": "2024-12-06",
+       "source": "catalog",
+       "structuredOutput": null,
+       "toolCall": true
+      },
+      {
+       "contextLimit": 512,
+       "costCacheRead": null,
+       "costInput": 0.03,
+       "costOutput": 0.03,
+       "input": [
+        "text"
+       ],
+       "modelKey": "meta-llama/llama-prompt-guard-2-22m",
+       "name": "Llama Prompt Guard 2 22M",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 512,
+       "providerKey": "groq",
+       "reasoning": false,
+       "releaseDate": "2025-04-29",
+       "source": "catalog",
+       "structuredOutput": null,
+       "toolCall": false
+      },
+      {
+       "contextLimit": 512,
+       "costCacheRead": null,
+       "costInput": 0.04,
+       "costOutput": 0.04,
+       "input": [
+        "text"
+       ],
+       "modelKey": "meta-llama/llama-prompt-guard-2-86m",
+       "name": "Prompt Guard 2 86M",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 512,
+       "providerKey": "groq",
+       "reasoning": false,
+       "releaseDate": "2025-04-29",
+       "source": "catalog",
+       "structuredOutput": null,
+       "toolCall": false
+      },
+      {
+       "contextLimit": 131072,
+       "costCacheRead": 0.075,
+       "costInput": 0.15,
+       "costOutput": 0.6,
+       "input": [
+        "text"
+       ],
+       "modelKey": "openai/gpt-oss-120b",
+       "name": "GPT OSS 120B",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 65536,
+       "providerKey": "groq",
+       "reasoning": true,
+       "releaseDate": "2025-08-05",
+       "source": "catalog",
+       "structuredOutput": true,
+       "toolCall": true
+      },
+      {
+       "contextLimit": 131072,
+       "costCacheRead": 0.0375,
+       "costInput": 0.075,
+       "costOutput": 0.3,
+       "input": [
+        "text"
+       ],
+       "modelKey": "openai/gpt-oss-20b",
+       "name": "GPT OSS 20B",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 65536,
+       "providerKey": "groq",
+       "reasoning": true,
+       "releaseDate": "2025-08-05",
+       "source": "catalog",
+       "structuredOutput": true,
+       "toolCall": true
+      },
+      {
+       "contextLimit": 131072,
+       "costCacheRead": 0.0375,
+       "costInput": 0.075,
+       "costOutput": 0.3,
+       "input": [
+        "text"
+       ],
+       "modelKey": "openai/gpt-oss-safeguard-20b",
+       "name": "Safety GPT OSS 20B",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 65536,
+       "providerKey": "groq",
+       "reasoning": true,
+       "releaseDate": "2025-10-29",
+       "source": "catalog",
+       "structuredOutput": true,
+       "toolCall": true
+      },
+      {
+       "contextLimit": 131072,
+       "costCacheRead": 0.3,
+       "costInput": 0.6,
+       "costOutput": 3.0,
+       "input": [
+        "text",
+        "image"
+       ],
+       "modelKey": "qwen/qwen3.6-27b",
+       "name": "Qwen3.6 27B",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 16384,
+       "providerKey": "groq",
+       "reasoning": true,
+       "releaseDate": "2026-04-22",
+       "source": "catalog",
+       "structuredOutput": true,
+       "toolCall": true
+      },
+      {
+       "contextLimit": 131072,
+       "costCacheRead": null,
+       "costInput": 0.8,
+       "costOutput": 4.0,
+       "input": [
+        "text",
+        "image"
+       ],
+       "modelKey": "qwen/qwen3.8-27b",
+       "name": "Qwen3.8 27B",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 16384,
+       "providerKey": "groq",
+       "reasoning": true,
+       "releaseDate": "2026-08-14",
+       "source": "catalog",
+       "structuredOutput": true,
+       "toolCall": true
+      },
+      {
+       "contextLimit": 448,
+       "costCacheRead": null,
+       "costInput": null,
+       "costOutput": null,
+       "input": [
+        "audio"
+       ],
+       "modelKey": "whisper-large-v3",
+       "name": "Whisper",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 448,
+       "providerKey": "groq",
+       "reasoning": false,
+       "releaseDate": "2023-11-06",
+       "source": "catalog",
+       "structuredOutput": null,
+       "toolCall": false
+      },
+      {
+       "contextLimit": 448,
+       "costCacheRead": null,
+       "costInput": null,
+       "costOutput": null,
+       "input": [
+        "audio"
+       ],
+       "modelKey": "whisper-large-v3-turbo",
+       "name": "Whisper Large V3 Turbo",
+       "openWeights": true,
+       "output": [
+        "text"
+       ],
+       "outputLimit": 448,
+       "providerKey": "groq",
+       "reasoning": false,
+       "releaseDate": "2024-10-01",
+       "source": "catalog",
+       "structuredOutput": null,
+       "toolCall": false
+      }
+     ]
+    },
+    "status": 200
+   }
+  },
+  {
+   "anonymous": {
+    "headers": [],
+    "payload": {
+     "error": {
+      "code": "local_session_invalid",
+      "message": "Local session is required."
+     }
+    },
+    "status": 403
+   },
+   "auth": "session",
+   "csrf": true,
+   "owner": {
+    "headers": [],
+    "payload": {
+     "error": {
+      "code": "provider_request_failed",
+      "message": "baseUrl is required."
+     }
+    },
+    "status": 400
+   },
+   "route": "POST /providers/ai-setup/local/describe",
+   "target": "/providers/ai-setup/local/describe",
+   "wrongCsrf": {
+    "headers": [],
+    "payload": {
+     "error": {
+      "code": "local_session_invalid",
+      "message": "CSRF proof is invalid."
+     }
+    },
+    "status": 403
+   }
+  },
+  {
+   "anonymous": {
+    "headers": [],
+    "payload": {
+     "error": {
+      "code": "local_session_invalid",
+      "message": "Local session is required."
+     }
+    },
+    "status": 403
+   },
+   "auth": "session",
+   "csrf": true,
+   "owner": {
+    "headers": [],
+    "payload": {
+     "error": {
+      "code": "provider_request_failed",
+      "message": "providerKey is required."
+     }
+    },
+    "status": 400
+   },
+   "route": "POST /providers/ai-setup/accounts",
+   "target": "/providers/ai-setup/accounts",
+   "wrongCsrf": {
+    "headers": [],
+    "payload": {
+     "error": {
+      "code": "local_session_invalid",
+      "message": "CSRF proof is invalid."
+     }
+    },
+    "status": 403
+   }
+  },
+  {
+   "anonymous": {
+    "headers": [],
+    "payload": {
+     "error": {
+      "code": "local_session_invalid",
+      "message": "Local session is required."
+     }
+    },
+    "status": 403
+   },
+   "auth": "session",
+   "csrf": true,
+   "owner": {
+    "headers": [],
+    "payload": {
+     "accounts": []
+    },
+    "status": 200
+   },
+   "route": "DELETE /providers/ai-setup/accounts/groq",
+   "target": "/providers/ai-setup/accounts/groq",
+   "wrongCsrf": {
+    "headers": [],
+    "payload": {
+     "error": {
+      "code": "local_session_invalid",
+      "message": "CSRF proof is invalid."
+     }
+    },
+    "status": 403
+   }
+  },
+  {
+   "anonymous": {
+    "headers": [],
+    "payload": {
+     "error": {
+      "code": "local_session_invalid",
+      "message": "Local session is required."
+     }
+    },
+    "status": 403
+   },
+   "auth": "session",
+   "csrf": true,
+   "owner": {
+    "headers": [],
+    "payload": {
+     "error": {
+      "code": "provider_request_failed",
+      "message": "job is required."
+     }
+    },
+    "status": 400
+   },
+   "route": "POST /providers/ai-setup/checks",
+   "target": "/providers/ai-setup/checks",
+   "wrongCsrf": {
+    "headers": [],
+    "payload": {
+     "error": {
+      "code": "local_session_invalid",
+      "message": "CSRF proof is invalid."
+     }
+    },
+    "status": 403
+   }
+  },
+  {
+   "anonymous": {
+    "headers": [],
+    "payload": {
+     "error": {
+      "code": "local_session_invalid",
+      "message": "Local session is required."
+     }
+    },
+    "status": 403
+   },
+   "auth": "session",
+   "csrf": true,
+   "owner": {
+    "headers": [],
+    "payload": {
+     "error": {
+      "code": "provider_request_failed",
+      "message": "jobs is invalid"
+     }
+    },
+    "status": 400
+   },
+   "route": "PUT /providers/ai-setup/jobs",
+   "target": "/providers/ai-setup/jobs",
+   "wrongCsrf": {
+    "headers": [],
+    "payload": {
+     "error": {
+      "code": "local_session_invalid",
+      "message": "CSRF proof is invalid."
+     }
+    },
+    "status": 403
    }
   },
   {

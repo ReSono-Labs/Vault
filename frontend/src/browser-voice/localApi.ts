@@ -12,12 +12,14 @@ export type { LocalUser, LocalWorkspace, PasswordMode, ManagedLocalUser, Provisi
 export type { MailAccount } from "./api/mail";
 export type { VaultNotification } from "./api/notifications";
 export type { VoiceProviderStatus, AIProviderCatalog, AccountProviderAccess } from "./api/providers";
+export type { AiJob, AiAccount, JobChoice, EffectiveJob, CheckResult, AiSetupSummary, CatalogProvider, ModelOption, LocalServer, NewAccount } from "./api/aiSetup";
 export type { WorkspaceFileEntry, WorkspaceFileDirectoryResponse, WorkspaceFileReadResponse, WorkspaceFileMutationResponse, WorkspaceFolderShare } from "./api/workspaceFiles";
 import { helpApi } from "./api/help";
 import { identityApi } from "./api/identity";
 import { extensionsApi } from "./api/extensions";
 import { backgroundApi } from "./api/background";
 import { providersApi } from "./api/providers";
+import { aiSetupApi } from "./api/aiSetup";
 import { mailApi } from "./api/mail";
 import { calendarApi } from "./api/calendar";
 import { externalMemoryApi } from "./api/externalMemory";
@@ -35,6 +37,7 @@ export const localApi = {
   ...extensionsApi,
   ...backgroundApi,
   ...providersApi,
+  ...aiSetupApi,
   ...mailApi,
   ...calendarApi,
   ...externalMemoryApi,

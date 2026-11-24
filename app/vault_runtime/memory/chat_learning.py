@@ -57,10 +57,9 @@ class ChatMemoryLearning(ConversationRepository):
               (sha256((statement+"\n"+step_statement+"\n"+"\n".join(upgrades)).encode()).hexdigest(),))
 
     def _model_identity(self,principal):
-        credentials=self.voice_learning._credentials
-        provider=credentials.selected_provider(user_id=principal.user_id,workspace_id=principal.workspace_id)
-        _,model=credentials.background_access(user_id=principal.user_id,workspace_id=principal.workspace_id,
-            provider_key=provider)
+        from app.vault_runtime.providers.jobs import job_selection
+        provider,_credential,model=job_selection(self.voice_learning._credentials,user_id=principal.user_id,
+            workspace_id=principal.workspace_id,job="background")
         return provider,model
 
     def previous_summary(self,principal,conversation_id,segment_id):

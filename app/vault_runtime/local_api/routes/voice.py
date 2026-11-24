@@ -24,6 +24,23 @@ from .common import (
 class VoiceRoutes:
     """VaultLocalApiApp routes: system agents, tools and voice sessions (the runtime handler; background is delegated)."""
 
+    def _voice_job_credential(self, principal, provider_key: str):
+        """The credential for a voice call. When AI setup saved a Voice choice, the call must use
+        that account and its sign-in method; without one, today's selected provider applies."""
+        store = self._voice_provider_credentials
+        if store is not None and callable(getattr(type(store), "job_access", None)):
+            from app.vault_runtime.providers.jobs import JobOffError
+            try:
+                access = store.job_access(user_id=principal.user_id, workspace_id=principal.workspace_id,
+                                          job="voice")
+            except JobOffError as exc:
+                raise ValueError(str(exc)) from exc
+            if access.assigned:
+                if access.provider_key != provider_key:
+                    raise ValueError(f"Voice uses your {access.provider_key} account in AI setup.")
+                return access.credential
+        return self._provider_credential_resolver(principal, provider_key)
+
     def _route_runtime(
         self, *, method: str, path: str, target_parts: SplitResult, headers: Mapping[str, str], body: bytes,
     ) -> LocalApiResponse:
@@ -88,7 +105,7 @@ class VoiceRoutes:
                     user_id=principal.user_id, workspace_id=principal.workspace_id,
                     agent=AgentKind.VOICE,
                 )
-            credential = self._provider_credential_resolver(principal, provider_key)
+            credential = self._voice_job_credential(principal, provider_key)
             started = self._voice_coordinator.start(
                 principal=principal,
                 provider_key=provider_key,
@@ -134,6 +151,11 @@ class VoiceRoutes:
                     _required_text({"utteranceId":params.get("utteranceId",[""])[0]},"utteranceId"),
                     int(params.get("revision",["0"])[0])),(("Cache-Control","no-store"),))
             if method=="POST" and suffix=="/transcription":
+                store=self._voice_provider_credentials
+                if store is not None and callable(getattr(store,"transcription_enabled",None)) \
+                        and not store.transcription_enabled(principal):
+                    return LocalApiResponse(409,{"error":{"code":"transcription_off",
+                        "message":"Live transcription is turned off in AI setup."}})
                 credential=self._provider_credential_resolver(principal,"openai",capability="live_transcription")
                 result=self._voice_coordinator.start_transcription(principal=principal,
                     voice_session_id=session_id,credential=credential)
@@ -153,7 +175,7 @@ class VoiceRoutes:
             params = parse_qs(query, keep_blank_values=True)
             provider_key = _required_query(params, "providerKey")
             model_key = _required_query(params, "modelKey")
-            credential = self._provider_credential_resolver(principal, provider_key)
+            credential = self._voice_job_credential(principal, provider_key)
             subscription_live = uses_subscription_live_transport(
                 auth_method=credential.auth_method,
                 model_key=model_key,

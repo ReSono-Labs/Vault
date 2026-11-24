@@ -78,6 +78,19 @@ class _UncertainEffectError(Exception):
         self.code = code
 
 
+def _record_background_usage(scope: Any, provider: str, model: str, *, from_sdk: Any = None,
+                             gemini_payload: Any = None) -> None:
+    """Token usage of one background model response (CACHE-USAGE); never fails the run."""
+    from app.vault_runtime import model_usage
+    try:
+        counts = (model_usage.from_gemini_json(gemini_payload) if gemini_payload is not None
+                  else model_usage.from_sdk_usage(getattr(from_sdk, "usage", None)))
+        model_usage.record(provider, model, "background",
+                           counts, scope=model_usage.UsageScope(scope.user_id, scope.workspace_id))
+    except Exception:
+        pass
+
+
 def _coerce_request(request: BackgroundRunRequest | WorkRequest | dict[str, object]) -> BackgroundRunRequest:
     if isinstance(request, BackgroundRunRequest):
         return request
@@ -236,7 +249,7 @@ class ResumableBackgroundExecutor:
                 execution_id=run_request.run_id, background_scope=scope,
             )
 
-        provider_key, credential_value, auth_method, model_id = self._resolve_provider(scope)
+        provider_key, credential_value, auth_method, model_id, custom_base_url = self._resolve_provider(scope)
         adapter_version = GEMINI_ADAPTER_VERSION if provider_key == "gemini" else self._sdk_version
 
         prior_turns = _initial_turns
@@ -285,6 +298,14 @@ class ResumableBackgroundExecutor:
             await self._record_evidence(scope, run_request, outcome)
             return outcome
 
+        from app.vault_runtime.providers import ProviderUnavailableError, text_endpoint
+        try:
+            endpoint = text_endpoint(provider_key, auth_method, base_url=custom_base_url)
+        except ProviderUnavailableError as exc:
+            # Never sent anywhere: the run fails with the reason instead of reaching api.openai.com.
+            return ExecutionOutcome(WorkState.FAILED, failure_code="provider_unavailable",
+                                    failure_message=str(exc)[:2048])
+
         outcome = await self._execute_sdk(
             scope=scope,
             request=run_request,
@@ -295,6 +316,7 @@ class ResumableBackgroundExecutor:
             provider_key=provider_key,
             api_key=credential_value,
             auth_method=auth_method,
+            endpoint=endpoint,
             model_id=model_id,
             prior_turns=prior_turns,
             prior_seconds=prior_seconds,
@@ -329,6 +351,7 @@ class ResumableBackgroundExecutor:
         provider_key: str,
         api_key: str,
         auth_method: str,
+        endpoint,
         model_id: str,
         prior_turns: int,
         prior_seconds: float,
@@ -433,17 +456,20 @@ class ResumableBackgroundExecutor:
             for definition in tools.definitions()
         ]
 
-        base_url = (
-            "https://api.x.ai/v1" if provider_key == "xai" else
-            "https://chatgpt.com/backend-api/codex" if auth_method == "chatgpt_oauth" else None
-        )
+        base_url = endpoint.base_url
         client = None
         provider = None
         if self._model_factory is not None:
             model_obj = self._model_factory(provider_key, model_id, api_key, base_url)
             run_config = RunConfig(tracing_disabled=True)
+        elif endpoint.model_api == "any_llm":
+            # Anthropic, Bedrock, Vertex and Azure OpenAI (providers/any_llm_adapter.py).
+            from app.vault_runtime.providers.any_llm_adapter import build_model
+            model_obj = build_model(provider_key, model_id, api_key, base_url, dict(endpoint.settings))
+            run_config = RunConfig(tracing_disabled=True)
         else:
-            client, provider = build_openai_sdk_provider(api_key=api_key, base_url=base_url)
+            client, provider = build_openai_sdk_provider(api_key=api_key, base_url=base_url,
+                                                         model_api=endpoint.model_api)
             model_obj = model_id
             run_config = RunConfig(model_provider=provider, tracing_disabled=True)
 
@@ -457,6 +483,8 @@ class ResumableBackgroundExecutor:
 
             async def on_llm_end(self, _ctx, _agent, _response) -> None:
                 turns_used[0] += 1
+                _record_background_usage(scope, endpoint.usage_provider,
+                                         model_id, from_sdk=_response)
                 if turn_counter_out is not None:
                     turn_counter_out[0] = turns_used[0]
                 summaries = reasoning_summaries(_response)
@@ -474,8 +502,9 @@ class ResumableBackgroundExecutor:
             instructions=background_instructions(request) + skill_catalog,
             model=model_obj,
             model_settings=ModelSettings(
-                reasoning=Reasoning(effort="medium", summary="auto"),
-                store=False if base_url else None,
+                # The OpenAI-compatible adapter sends neither: many servers reject them.
+                reasoning=Reasoning(effort="medium", summary="auto") if endpoint.sends_reasoning else None,
+                store=False if base_url and endpoint.model_api == "responses" else None,
             ) if isinstance(model_obj, str) else ModelSettings(),
             tools=function_tools,
             # The SDK enforces the result's exact shape (structured output). Without it the model
@@ -612,6 +641,8 @@ class ResumableBackgroundExecutor:
                 await provider.aclose()
             if client is not None:
                 await client.close()
+            if self._model_factory is None and endpoint.model_api == "any_llm":
+                await model_obj.close()
 
     def _build_sdk_tool(
         self,
@@ -895,6 +926,7 @@ class ResumableBackgroundExecutor:
                         payload = response.json()
 
                 turns_used += 1
+                _record_background_usage(scope, "gemini", model_id, gemini_payload=payload)
                 if turn_counter_out is not None:
                     turn_counter_out[0] = turns_used
                 check_step_guards()
@@ -997,9 +1029,18 @@ class ResumableBackgroundExecutor:
             code = exc.code if isinstance(exc, _BudgetExceeded) else "tool_budget_exceeded"
             return ExecutionOutcome(WorkState.FAILED, failure_code=code, failure_message=str(exc)[:2048])
 
-    def _resolve_provider(self, scope: WorkScope) -> tuple[str, str, str, str]:
+    def _resolve_provider(self, scope: WorkScope) -> tuple[str, str, str, str, str | None]:
+        """(provider, credential value, sign-in method, model, custom server address)."""
         if self._credentials is None:
-            return "openai", "offline-unused-key", "api_key", "gpt-5.4-mini"
+            return "openai", "offline-unused-key", "api_key", "gpt-5.4-mini", None
+        job_access = getattr(type(self._credentials), "job_access", None)
+        if callable(job_access):
+            # PROV-REGISTRY: the Background work job (follows the main assistant unless set apart).
+            from app.vault_runtime.providers.jobs import job_selection
+            provider_key, credential, model_id = job_selection(
+                self._credentials, user_id=scope.user_id, workspace_id=scope.workspace_id, job="background")
+            return (provider_key, str(credential.value), str(getattr(credential, "auth_method", "api_key")),
+                    str(model_id), getattr(credential, "base_url", None))
         selector = getattr(self._credentials, "selected_provider", None)
         provider_key = (
             selector(user_id=scope.user_id, workspace_id=scope.workspace_id)
@@ -1018,6 +1059,7 @@ class ResumableBackgroundExecutor:
             str(credential.value),
             str(getattr(credential, "auth_method", "api_key")),
             str(model_id),
+            getattr(credential, "base_url", None),
         )
 
     def _validate_scope(self, scope: WorkScope, *, tool_name: str | None = None) -> None:
