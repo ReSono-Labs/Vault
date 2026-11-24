@@ -78,6 +78,17 @@ class _UncertainEffectError(Exception):
         self.code = code
 
 
+def _provider_failure(scope, exc):
+    """A provider failure with its plain label (usage_limit, no_credits, rate_limited, ...), so
+    the coordinator reads what happened instead of an exception class name."""
+    from app.vault_runtime.providers import limits
+    failure = limits.classify(exc)
+    if failure is None:
+        return None
+    limits.note(scope.user_id, scope.workspace_id, failure)
+    return ExecutionOutcome(WorkState.FAILED, failure_code=failure.label, failure_message=failure.message())
+
+
 def _record_background_usage(scope: Any, provider: str, model: str, *, from_sdk: Any = None,
                              gemini_payload: Any = None) -> None:
     """Token usage of one background model response (CACHE-USAGE); never fails the run."""
@@ -281,6 +292,7 @@ class ResumableBackgroundExecutor:
             _turn_counter_out[0] = prior_turns
 
         if provider_key == "gemini":
+          try:
             outcome = await self._execute_gemini(
                 scope=scope,
                 request=run_request,
@@ -295,8 +307,13 @@ class ResumableBackgroundExecutor:
                 prior_seconds=prior_seconds,
                 turn_counter_out=_turn_counter_out,
             )
-            await self._record_evidence(scope, run_request, outcome)
-            return outcome
+          except Exception as exc:
+            failure = _provider_failure(scope, exc)
+            if failure is None:
+                raise
+            outcome = failure
+          await self._record_evidence(scope, run_request, outcome)
+          return outcome
 
         from app.vault_runtime.providers import ProviderUnavailableError, text_endpoint
         try:
@@ -653,6 +670,9 @@ class ResumableBackgroundExecutor:
                     model_usage.cache_rejected(cache_spec, endpoint.usage_provider, model_id)
                 return ExecutionOutcome(WorkState.FAILED, failure_code="cache_hint_rejected",
                                         failure_message="The provider refused the prompt cache hint; it is now off.")
+            provider_failure = _provider_failure(scope, exc)
+            if provider_failure is not None:
+                return provider_failure
             return ExecutionOutcome(WorkState.FAILED, failure_code=type(exc).__name__.lower()[:120],
                                     failure_message=str(exc)[:2048])
         finally:

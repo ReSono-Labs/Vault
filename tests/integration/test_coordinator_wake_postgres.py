@@ -96,7 +96,7 @@ def test_coordinator_wakes_in_its_chat_and_follows_through(tmp_path, monkeypatch
             kinds = {item["type"] for item in updates}
             if fail_next_wake["on"]:
                 fail_next_wake["on"] = False
-                raise RuntimeError("Error code: 429 usage_limit_reached")
+                raise RuntimeError("Error code: 429 - {'error': {'type': 'usage_limit_reached', 'resets_in_seconds': 2}}")
             if blocking["on"]:
                 while not kwargs["cancel_requested"]():
                     await asyncio.sleep(0.05)
@@ -308,7 +308,8 @@ def test_coordinator_wakes_in_its_chat_and_follows_through(tmp_path, monkeypatch
     _wait_until(lambda: _messages(holder, token, conversation)[-1]["text"] == headlines, timeout=40)
     assert _messages(holder, token, conversation)[-2]["text"] == "Slow answer."
 
-    # 5c. A Vault-started turn that fails (provider limit) is retried with backoff, then answers.
+    # 5c. A Vault-started turn that fails on the usage limit is not retried on the backoff schedule: one
+    #     wake just after the provider's reset time, then it answers.
     monkeypatch.setattr("app.vault_runtime.conversation.runtime.WAKE_RETRY_MINUTES", (0.03, 0.03))
     say("In ten minutes check the AI headlines")
     fail_next_wake["on"] = True

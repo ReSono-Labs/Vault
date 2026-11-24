@@ -11,18 +11,24 @@ from typing import Any
 
 # What a failure means for the coordinator's next step.
 _NEEDS_OWNER = {"approval_denied", "approval_expired", "not_granted", "tool_not_granted",
-                "authenticationerror", "permissiondeniederror"}
+                "authenticationerror", "permissiondeniederror", "auth", "no_credits"}
+# The owner's AI plan limit is used up until a reset time (providers/limits.py).
+_ACCOUNT_LIMIT = {"usage_limit"}
 _TASK = {"agent_incomplete", "budget_exhausted", "tool_budget_exceeded", "max_model_turns_exceeded",
          "run_timeout"}
 _TEMPORARY = {"ratelimiterror", "apitimeouterror", "apiconnectionerror", "internalservererror",
-              "serviceunavailableerror", "timeout", "timeouterror"}
+              "serviceunavailableerror", "timeout", "timeouterror", "rate_limited", "provider_unavailable"}
 _UNCONFIRMED = {"effect_outcome_unknown", "execution_outcome_unknown", "stalled_outcome_unknown",
                 "cancelled_during_effect", "runtime_interrupted", "execution_interrupted"}
 
 FAILURE_KINDS = {
+    "account_limit": ("The owner's AI usage limit is used up until the reset time in the reason. Do not retry it or "
+                      "start replacement work before then: every attempt fails and spends what is left. Vault wakes "
+                      "you after the reset; tell the owner once if they are waiting on this work."),
     "needs_owner": "The owner has to act (an approval, a permission or a sign-in). Ask them; retrying alone won't help.",
     "task": "The work itself could not be done as asked. The reason says why; adjust the task or ask the owner.",
-    "temporary": "A temporary provider problem (rate limit, timeout, outage). Retrying later usually works.",
+    "temporary": ("A temporary provider problem (rate limit, timeout, outage). Retry it once at most, a little later; "
+                  "if it fails again, tell the owner instead of retrying."),
     "unconfirmed": "Vault cannot confirm whether an action happened before the run stopped. Check before redoing it.",
     "vault": "A problem inside Vault, not in the task. Retrying will likely fail the same way; tell the owner once.",
 }
@@ -32,7 +38,8 @@ def failure_kind(code: str | None) -> str | None:
     if not code:
         return None
     code = code.lower()
-    for kind, codes in (("needs_owner", _NEEDS_OWNER), ("task", _TASK), ("temporary", _TEMPORARY),
+    for kind, codes in (("account_limit", _ACCOUNT_LIMIT), ("needs_owner", _NEEDS_OWNER), ("task", _TASK),
+                        ("temporary", _TEMPORARY),
                         ("unconfirmed", _UNCONFIRMED)):
         if code in codes:
             return kind

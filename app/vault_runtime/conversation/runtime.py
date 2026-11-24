@@ -280,6 +280,20 @@ class ConversationRuntime:
                 return
             Event().wait(0.1)
 
+    def _wake_after_limit(self,principal,conversation_id):
+        """Ask for one coordinator turn just after the known usage-limit reset."""
+        from datetime import datetime,timezone
+        from app.vault_runtime.providers import limits
+        until = limits.limited_until(principal.user_id,principal.workspace_id)
+        if until is None:
+            return
+        delay = max(5.0,(until-datetime.now(timezone.utc)).total_seconds()+5)
+        try:
+            self.background_coordinator.jobs.request_wake(principal.user_id,principal.workspace_id,conversation_id,
+                delay_seconds=delay,deadline=int(until.timestamp()+delay+3600))
+        except Exception:
+            logger.warning("chat_wake_after_limit_unscheduled")
+
     def wake(self,principal,conversation_id):
         """Start a coordinator turn in this chat because something changed.
 
@@ -288,6 +302,11 @@ class ConversationRuntime:
         runtime's turn pipeline; the turn's input is a notice of the updates the coordinator has
         not seen since its last completed reply. Returns {"state": started|idle|busy|closed}."""
         if self.background_coordinator is None:
+            return dict(state="idle")
+        from app.vault_runtime.providers import limits
+        if limits.limited_until(principal.user_id,principal.workspace_id) is not None:
+            # A turn now could only fail on the usage limit: the updates wait for the reset.
+            self._wake_after_limit(principal,conversation_id)
             return dict(state="idle")
         from app.vault_runtime.background_agent.coordination_contracts import OwnerScope
         conversation = self.store.load(principal,conversation_id)
@@ -691,6 +710,8 @@ class ConversationRuntime:
                 reasoning_effort="medium",max_turns=30 if coordinator_mode else 12,agent_name="ReSono Voice Agent",
                 function_tools=tools.function_tools(cached_definitions),model_response_sink=observed,text_delta_sink=delta,
                 cancel_requested=canceled,cache_group=turn.conversation_id,**chat_endpoint.runner_options()))
+            from app.vault_runtime.providers import limits as _limits
+            _limits.clear(principal.user_id,principal.workspace_id)   # The account answered: no limit now.
             if canceled():
                 raise asyncio.CancelledError()
             if not captured_responses:
@@ -728,13 +749,22 @@ class ConversationRuntime:
         except BaseException as exc:
             interrupted = True
             logger.warning("chat_turn_failed error=%s", type(exc).__name__, exc_info=os.environ.get("VAULT_DEBUG_TURNS") == "1")
+            from app.vault_runtime.providers import limits
+            provider_failure = None if isinstance(exc, asyncio.CancelledError) else limits.classify(exc)
+            limits.note(principal.user_id, principal.workspace_id, provider_failure)
             try:
                 interrupted = isinstance(exc,asyncio.CancelledError) or canceled()
                 self.store.finish(principal,turn,owner,state="interrupted" if interrupted else "failed",
-                    error_code="turn_interrupted" if interrupted else "text_turn_failed")
+                    error_code="turn_interrupted" if interrupted else
+                    (provider_failure.label if provider_failure is not None else "text_turn_failed"))
             except Exception:
                 pass  # Revocation/erasure/ownership loss cannot be bypassed.
-            if system and not interrupted and self.background_coordinator is not None:
+            if (system and not interrupted and self.background_coordinator is not None
+                    and provider_failure is not None and provider_failure.label == "usage_limit"):
+                # The plan limit is used up: one wake after the reset instead of retries that can only
+                # fail and send the whole prompt each time.
+                self._wake_after_limit(principal, turn.conversation_id)
+            elif system and not interrupted and self.background_coordinator is not None:
                 # The owner preempting a Vault turn needs no retry (their turn sees the updates).
                 try:
                     attempt = int(turn.submission_key.rsplit(":",1)[1])

@@ -116,6 +116,20 @@ _COORDINATOR_TAIL = (    "Use scratchpad_add / scratchpad_update / scratchpad_co
     "Your routines report in the chat they were set up in. coordinatorState.reportsInOtherChats lists the "
     "reports of the last day that went to the owner's other chats: you were notified of those there. When the "
     "owner asks what ran or whether you were notified, include them and say which chat they went to. "
+    # Failure labels and AI usage (2026-11-24, owner): judgment, not lockdown; but never stack up retries.
+    "Failure labels decide your next step. account_limit (failure code usage_limit): the owner's AI usage is used "
+    "up until the reset time in the reason. Do not retry, rerun or start replacement work before that time: every "
+    "attempt fails and spends what is left. Vault holds new turns and wakes you once after the reset; if the owner "
+    "is waiting on the work, tell them once that it resumes after the reset. temporary: retry once at most, a little "
+    "later; if it fails again, tell the owner instead. Never rerun the same failed work more than once without a "
+    "change that addresses its reason. When a failure cannot be resolved, tell the owner in one short message what "
+    "failed, why, and what is needed, grouping repeats. "
+    "The owner's AI usage is theirs to spend. Before you start background work or a specialist run you judge "
+    "token-heavy (broad research over many sources, long documents, large reviews or reconciliations, many steps or "
+    "tool calls), confirm it with the owner in one short sentence with a rough sense of its size, unless their "
+    "message asked for exactly that work. Before putting token-heavy work on a recurring routine, remind the owner "
+    "that it runs and uses their AI usage every time it is due, suggest a lighter scope or schedule when one fits, "
+    "and set it up only after they confirm. Light checks and work the owner asked for directly need no confirmation. "
 )
 COORDINATOR_INSTRUCTIONS = _COORDINATOR_HEAD + COORDINATOR_CARD_GUIDANCE + _COORDINATOR_TAIL
 
