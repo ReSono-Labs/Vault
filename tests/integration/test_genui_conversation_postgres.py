@@ -64,7 +64,9 @@ def test_present_ui_streams_validated_card_with_real_provenance_and_history(moun
     status = wait(m, conversation, turn)
     assert status['state'] == 'completed', status
     assert 'present_ui' in seen['tools'] and 'Layouts:\n- timeline:' in seen['instructions']
-    assert '- options:' not in seen['instructions'] and 'also available' in seen['instructions']
+    # CACHE-LAYOUT / CF-HISTORY: the full card catalog is static; this turn's hint is the last input field.
+    assert '- options:' in seen['instructions'] and 'likely layouts: timeline' not in seen['instructions']
+    assert 'likely layouts: timeline' in seen['input']['cardHint'] and list(seen['input'])[-1] == 'cardHint'
     assert seen['input']['finalPreparation']['presentation']['layouts'] == ['timeline']
     assert hints.payloads and hints.payloads[0]['input'].find('Find my contacts') > 0
     assert seen['shown']['shown'] is True and seen['bad']['shown'] is False and seen['unlinked'] == 'rejected'
@@ -92,7 +94,7 @@ def test_present_ui_streams_validated_card_with_real_provenance_and_history(moun
     assert '"kind":"ui"' in wire and '"kind":"ui_hint"' in wire
 
 
-def test_text_likely_hint_trims_guidance_and_failed_hint_uses_full_catalog(mounted):
+def test_text_likely_hint_keeps_static_catalog_and_failed_hint_sends_none(mounted):
     m = mounted
     conversation = create(m)
     runtime = m.app._conversation_runtime
@@ -100,14 +102,15 @@ def test_text_likely_hint_trims_guidance_and_failed_hint_uses_full_catalog(mount
     seen = []
 
     async def runner(**kwargs):
-        seen.append(kwargs['instructions'])
+        seen.append((kwargs['instructions'], json.loads(kwargs['input_text'])))
         return finish(kwargs, 'Hello!')
 
     runtime.runner = runner
     runtime.presentation_transport_factory = Hints(hint_answer('text', 0.1))
     turn = submit(m, conversation)
     assert wait(m, conversation, turn)['state'] == 'completed'
-    assert 'most likely needs a plain-text answer' in seen[0] and 'Layouts:' not in seen[0]
+    # The catalog stays static (cacheable); a plain-text hint arrives as cardHint at the end of the input.
+    assert 'most likely plain text' in seen[0][1]['cardHint'] and 'Layouts:' in seen[0][0]
     assert not any(e['kind'] == 'ui_hint' for e in runtime.store.events(m.principal, conversation, turn))
 
     def broken(principal):
@@ -116,7 +119,8 @@ def test_text_likely_hint_trims_guidance_and_failed_hint_uses_full_catalog(mount
     version = m.app.handle(method='GET', target=f'/conversations/{conversation}', headers=m.headers).payload['historyVersion']
     turn = submit(m, conversation, key='send-two', version=version)
     assert wait(m, conversation, turn)['state'] == 'completed'
-    assert all(f'- {key}:' in seen[1] for key in ('timeline', 'options', 'chart'))
+    assert all(f'- {key}:' in seen[1][0] for key in ('timeline', 'options', 'chart'))
+    assert seen[1][0] == seen[0][0] and 'cardHint' not in seen[1][1]  # same instructions with or without a hint
 
     runtime.genui_enabled = False
     version = m.app.handle(method='GET', target=f'/conversations/{conversation}', headers=m.headers).payload['historyVersion']

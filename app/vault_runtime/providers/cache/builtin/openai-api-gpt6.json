@@ -1,0 +1,11 @@
+{
+  "id": "openai-api-gpt6",
+  "version": 1,
+  "description": "OpenAI API key, GPT-6 models: as openai-api, plus 12h cache retention (the GPT-6 default is 30 minutes). Sorted before openai-api so it wins for gpt-6 models.",
+  "match": {"providers": ["openai"], "modelApis": ["responses", "chat_completions"], "models": ["gpt-6"]},
+  "group": {"place": "body", "name": "prompt_cache_key"},
+  "include": ["reasoning.encrypted_content"],
+  "retention": "12h",
+  "usage": {"input": "input_tokens", "cached": "input_tokens_details.cached_tokens"},
+  "minTokens": 1024
+}

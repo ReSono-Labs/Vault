@@ -1,9 +1,9 @@
 {
   "id": "xai",
   "version": 1,
-  "description": "xAI Responses: prompt_cache_key routes a conversation to the same server, where its cache lives.",
+  "description": "xAI Responses: prompt_cache_key plus the same value in x-grok-conv-id, which xAI documents as the header that routes a conversation to the server holding its cache.",
   "match": {"providers": ["xai"], "modelApis": ["responses"]},
-  "group": {"place": "body", "name": "prompt_cache_key"},
+  "group": {"place": "body", "name": "prompt_cache_key", "alsoHeaders": ["x-grok-conv-id"]},
   "include": ["reasoning.encrypted_content"],
   "usage": {"input": "input_tokens", "cached": "input_tokens_details.cached_tokens"},
   "minTokens": 1024

@@ -43,7 +43,7 @@ def test_feedback_previews_choice_preference_tuner_and_export(mounted):
     store.embedder_factory = Embedder()
     runtime.presentation_transport_factory = None  # No Decisions: learned preferences alone must work.
     grant(m)
-    calls = {"previews": 0, "tuner": 0, "instructions": []}
+    calls = {"previews": 0, "tuner": 0, "instructions": [], "inputs": []}
 
     async def runner(**kwargs):
         name = kwargs['agent_name']
@@ -59,6 +59,7 @@ def test_feedback_previews_choice_preference_tuner_and_export(mounted):
             return kwargs['output_type'](weights={"headlines": 5.0}, guidance={"headlines": "Use for news lists."},
                                          summary="I'll show news as headlines from now on.")
         calls['instructions'].append(kwargs['instructions'])
+        calls['inputs'].append(kwargs['input_text'] if isinstance(kwargs['input_text'], str) else str(kwargs['input_text']))
         return finish(kwargs, 'Here are the stories: Model A ships (Verge); Lab B raises (FT).')
 
     runtime.runner = runner
@@ -85,9 +86,14 @@ def test_feedback_previews_choice_preference_tuner_and_export(mounted):
     context = next(e for e in runtime.store.events(m.principal, conversation, turn) if e['kind'] == 'context')
     presentation = context['payload']['finalPreparation']['presentation']
     assert presentation['preferred'] == 'headlines' and presentation['source'] == 'preference'
-    assert 'explicitly chosen the headlines layout' in calls['instructions'][-1]
+    # CF-HISTORY: the card hint is the last input field, after the history; the instructions stay
+    # identical across turns with different hints, so the provider can reuse history from cache.
+    assert 'explicitly chosen the headlines layout' in json.loads(calls['inputs'][-1])['cardHint']
+    assert list(json.loads(calls['inputs'][-1]))[-1] == 'cardHint'
+    hinted_instructions = calls['instructions'][-1]
     other = send(m, conversation, 'How tall is Everest?', 'other')
-    assert 'explicitly chosen' not in calls['instructions'][-1]
+    assert 'explicitly chosen' not in calls['inputs'][-1]
+    assert calls['instructions'][-1] == hinted_instructions
     del other
 
     # Tuner: 5 events, 100% headlines replacing text -> one bounded, versioned change with a notice.

@@ -35,7 +35,8 @@ _PATH = re.compile(r"[a-z_]+(\.[a-z_]+){0,4}")
 _ID = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 # Response includes Vault understands; anything else is refused.
 _INCLUDES = {"reasoning.encrypted_content"}
-_RETENTIONS = {"in_memory", "24h"}
+_RETENTIONS = {"in_memory", "24h", "12h"}   # 12h: GPT-6 models (24h is for earlier ones)
+_SDK_RETENTIONS = {"in_memory", "24h"}      # what agents.ModelSettings.prompt_cache_retention accepts
 _MODEL_APIS = {"responses", "chat_completions", "any_llm"}
 # Names a spec may never set: they carry credentials or change where a request goes.
 _FORBIDDEN = re.compile(r"(?i)(key|token|secret|auth|password|cookie|url|host|endpoint|base)")
@@ -168,7 +169,7 @@ def parse_spec(raw: Any, *, source: str = "builtin") -> CacheSpec:
         include = []
     retention = raw.get("retention")
     if retention is not None and retention not in _RETENTIONS:
-        problems.append("retention must be in_memory or 24h")
+        problems.append("retention must be in_memory, 12h or 24h")
     usage = raw.get("usage", {})
     if not isinstance(usage, Mapping) or set(usage) - _USAGE_FIELDS or not all(
             isinstance(value, str) and _PATH.fullmatch(value) for value in usage.values()):
@@ -219,11 +220,15 @@ def set_workspace_specs(user_id: str, workspace_id: str, specs: tuple[CacheSpec,
 
 def spec_for(provider: str, auth_method: str | None, model_api: str, model: str, *,
              user_id: str | None = None, workspace_id: str | None = None) -> CacheSpec | None:
-    """The adapter for one request, or None (no adapter: the provider's own automatic caching only)."""
+    """The adapter for one request, or None (no adapter: the provider's own automatic caching only).
+    Approved workspace adapters win over built-ins; within each group an adapter that names models
+    (for example openai-api-gpt6) wins over a general one, whatever the file names."""
     extra = _EXTRA.get((user_id or "", workspace_id or ""), ())
-    for spec in (*extra, *builtin_specs()):
-        if spec.matches(provider, auth_method, model_api, model) and not is_stale(spec):
-            return spec
+    for group in (extra, builtin_specs()):
+        matches = [spec for spec in group
+                   if spec.matches(provider, auth_method, model_api, model) and not is_stale(spec)]
+        if matches:
+            return sorted(matches, key=lambda spec: not spec.models)[0]
     return None
 
 
@@ -256,7 +261,12 @@ def model_settings_kwargs(spec: CacheSpec | None, key: str | None, *, model_api:
     if spec.include and model_api == "responses":
         kwargs["response_include"] = list(spec.include)
     if spec.retention and model_api == "responses":
-        kwargs["prompt_cache_retention"] = spec.retention
+        if spec.retention in _SDK_RETENTIONS:
+            kwargs["prompt_cache_retention"] = spec.retention
+        else:
+            # The Agents SDK field only takes in_memory or 24h; newer values (12h for GPT-6) go in
+            # the request body, so a provider that refuses them gets the usual one retry without hints.
+            kwargs["extra_body"] = {**kwargs.get("extra_body", {}), "prompt_cache_retention": spec.retention}
     return kwargs
 
 
