@@ -1,9 +1,9 @@
 {
   "id": "openai-chatgpt",
   "version": 1,
-  "description": "ChatGPT sign-in (Codex endpoint, store=false): prompt_cache_key and encrypted reasoning as the Codex CLI sends them.",
+  "description": "ChatGPT sign-in (Codex endpoint, store=false): prompt_cache_key plus the same value in the session-id header (ChatGPT routes its cache by it), and encrypted reasoning, as the Codex CLI sends them.",
   "match": {"providers": ["openai-chatgpt"], "modelApis": ["responses"]},
-  "group": {"place": "body", "name": "prompt_cache_key"},
+  "group": {"place": "body", "name": "prompt_cache_key", "alsoHeaders": ["session-id"]},
   "include": ["reasoning.encrypted_content"],
   "usage": {"input": "input_tokens", "cached": "input_tokens_details.cached_tokens"},
   "minTokens": 1024

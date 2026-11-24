@@ -26,7 +26,8 @@ SCHEMA_VERSION = 1
 
 _FIELDS = {"id", "version", "description", "match", "group", "body", "include", "retention", "usage", "minTokens"}
 _MATCH_FIELDS = {"providers", "authMethods", "modelApis", "models"}
-_GROUP_FIELDS = {"place", "name"}
+# alsoHeaders: headers that carry the same grouping key (ChatGPT routes its cache by session-id).
+_GROUP_FIELDS = {"place", "name", "alsoHeaders"}
 _USAGE_FIELDS = {"input", "cached", "written"}
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,63}")
 _HEADER = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,63}")
@@ -60,6 +61,7 @@ class CacheSpec:
     models: tuple[str, ...] = ()         # prefixes; empty matches every model
     group_place: str = "none"            # body, header or none
     group_name: str | None = None
+    group_headers: tuple[str, ...] = ()
     body: Mapping[str, Any] = field(default_factory=dict)
     include: tuple[str, ...] = ()
     retention: str | None = None
@@ -150,6 +152,11 @@ def parse_spec(raw: Any, *, source: str = "builtin") -> CacheSpec:
     elif place == "header" and not (isinstance(name, str) and _HEADER.fullmatch(name)
                                     and not _FORBIDDEN.search(name)):
         problems.append("group.name is not an allowed header")
+    also_headers = group.get("alsoHeaders", [])
+    if not isinstance(also_headers, list) or len(also_headers) > 3 or not all(
+            isinstance(item, str) and _HEADER.fullmatch(item) and not _FORBIDDEN.search(item) for item in also_headers):
+        problems.append("group.alsoHeaders must be up to 3 allowed header names")
+        also_headers = []
     body = raw.get("body", {})
     if not isinstance(body, Mapping):
         problems.append("body must be an object")
@@ -177,6 +184,7 @@ def parse_spec(raw: Any, *, source: str = "builtin") -> CacheSpec:
         id=str(spec_id), version=SCHEMA_VERSION, description=str(description),
         providers=lists["providers"], auth_methods=lists["authMethods"], model_apis=lists["modelApis"],
         models=lists["models"], group_place=str(place), group_name=name if place != "none" else None,
+        group_headers=tuple(also_headers) if place != "none" else (),
         body=dict(body), include=tuple(include), retention=retention, usage=dict(usage),
         min_tokens=int(min_tokens), source=source)
 
@@ -238,6 +246,8 @@ def model_settings_kwargs(spec: CacheSpec | None, key: str | None, *, model_api:
             body[spec.group_name] = key
     if spec.group_place == "header" and key and spec.group_name:
         kwargs["extra_headers"] = {spec.group_name: key}
+    if key and spec.group_headers:
+        kwargs["extra_headers"] = {**kwargs.get("extra_headers", {}), **{name: key for name in spec.group_headers}}
     if body:
         if model_api == "any_llm":
             kwargs["extra_args"] = {**kwargs.get("extra_args", {}), **body}
@@ -274,6 +284,8 @@ def request_fields(provider: str, model_api: str, model: str, *group_parts: str 
         body[spec.group_name] = key
     elif spec.group_place == "header" and spec.group_name:
         headers[spec.group_name] = key
+    for name in spec.group_headers:
+        headers[name] = key
     if spec.include and model_api == "responses":
         body["include"] = list(spec.include)
     if spec.retention and model_api == "responses":
