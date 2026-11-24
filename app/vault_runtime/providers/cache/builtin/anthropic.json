@@ -1,0 +1,10 @@
+{
+  "id": "anthropic",
+  "version": 1,
+  "description": "Anthropic Messages: top-level cache_control turns on automatic caching up to the last stable block.",
+  "match": {"providers": ["anthropic", "amazon-bedrock"], "modelApis": ["any_llm"]},
+  "group": {"place": "none"},
+  "body": {"cache_control": {"type": "ephemeral"}},
+  "usage": {"input": "input_tokens", "cached": "input_tokens_details.cached_tokens", "written": "input_tokens_details.cache_write_tokens"},
+  "minTokens": 1024
+}

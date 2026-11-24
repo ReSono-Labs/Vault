@@ -1,0 +1,9 @@
+{
+  "id": "xai-chat-completions",
+  "version": 1,
+  "description": "Grok through Chat Completions (OpenRouter-style gateways excluded): x-grok-conv-id keeps one server per conversation.",
+  "match": {"providers": ["xai"], "modelApis": ["chat_completions"]},
+  "group": {"place": "header", "name": "x-grok-conv-id"},
+  "usage": {"input": "prompt_tokens", "cached": "prompt_tokens_details.cached_tokens"},
+  "minTokens": 1024
+}

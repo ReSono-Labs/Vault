@@ -20,6 +20,7 @@ GATED = frozenset({
     "tasks_confirm_action",
     "memory_confirm_action",
     "command_run_approved",
+    "cache_adapter_activate",
 })
 
 
@@ -66,7 +67,27 @@ class ApprovalText:
             return self._memory(principal, arguments)
         if name == "command_run_approved":
             return self._command(principal, arguments)
+        if name == "cache_adapter_activate":
+            return self._cache_adapter(principal, arguments)
         return self._generic(name, arguments)
+
+    def _cache_adapter(self, principal, arguments):
+        """The adapter's own saved file and test, never the model's description (CACHE-BUILDER)."""
+        adapter_id = arguments.get("adapterId")
+        with psycopg.connect(self._database_url) as connection:
+            row = connection.execute(
+                """SELECT spec_json, test_json FROM vault_private.vault_ai_cache_adapters
+                   WHERE workspace_id=%s AND adapter_id=%s""", (principal.workspace_id, adapter_id)).fetchone()
+        if row is None:
+            raise ValueError("The cache adapter draft was not found; draft it again")
+        spec, test = row[0] or {}, row[1] or {}
+        match = spec.get("match") or {}
+        group = spec.get("group") or {}
+        lines = [f"Providers: {', '.join(match.get('providers') or [])}",
+                 f"Cache key: {group.get('place', 'none')}" + (f" {group.get('name')}" if group.get("name") else ""),
+                 f"Extra fields: {', '.join(sorted((spec.get('body') or {}).keys())) or 'none'}",
+                 f"Test: {test.get('cachedTokens', 0)} cached tokens on the second call" if test else "Test: not run"]
+        return f"Turn on prompt caching adapter {adapter_id}", lines, adapter_id, None
 
     def _pending(self, principal, table, reference):
         if not isinstance(reference, str) or not reference:

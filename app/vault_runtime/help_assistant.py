@@ -204,9 +204,17 @@ class HelpAssistant:
         }
         if allow_web:
             payload["tools"] = [{"type": "web_search"}]
+        # Prompt cache adapter (CACHE-BUILTIN): the help instructions are the same on every question.
+        from app.vault_runtime.providers import cache as prompt_cache
+        label = "openai-chatgpt" if oauth and provider_key == "openai" else provider_key
+        cache_body, cache_headers, _spec = prompt_cache.request_fields(
+            label, "responses", model, "help", user_id=getattr(usage, "user_id", None),
+            workspace_id=getattr(usage, "workspace_id", None))
+        cache_body.pop("include", None)   # One-shot answers: no reasoning to carry forward.
+        payload.update(cache_body)
         response = self._transport.post(
             f"{base}/responses",
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json", **cache_headers},
             json=payload,
         )
         response.raise_for_status()

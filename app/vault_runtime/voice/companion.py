@@ -70,12 +70,12 @@ class LivePreparation:
         self.writes = asyncio.Lock()  # Posts reach the engine in order, like the browser's write chain.
 
     def session_update(self, event: dict[str, Any]) -> dict[str, Any]:
-        """Mode updates keep their authority; live memory is appended, never replaces them."""
+        """Mode updates pass through unchanged: live memory is never folded into the instructions
+        (CACHE-VOICE), so the cached session prompt survives every utterance."""
         session = event.get("session")
-        if event.get("type") != "session.update" or not isinstance(session, dict) or not isinstance(session.get("instructions"), str):
-            return event
-        self.base = session["instructions"]
-        return {**event, "session": {**session, "instructions": self.base + self.context}}
+        if event.get("type") == "session.update" and isinstance(session, dict) and isinstance(session.get("instructions"), str):
+            self.base = session["instructions"]
+        return event
 
     async def _engine(self, method: str, *args: Any) -> Any:
         return await asyncio.to_thread(getattr(self.engine, method), self.call.principal, self.source, *args)
@@ -91,7 +91,10 @@ class LivePreparation:
         self.context = context
         self.counts = (len(memories), len(tools))
         if self.apply_instructions:
-            await send({"type": "session.update", "session": {"type": "realtime", "instructions": self.base + context}})
+            if context:
+                # Appended as a system item, not by rewriting the instructions (CACHE-VOICE): the
+                # provider keeps the cached prompt and the earlier conversation.
+                await send(memory_context_item(context.strip()))
         elif context:
             # GPT-Live: its prompt cannot be replaced, so the same text goes in as silent context.
             event = _live_context_event(context.strip(), "commentary",
@@ -1188,6 +1191,12 @@ def _live_context_event(text: str, channel: str, *, subscription: bool) -> dict[
                 "content": [{"type": "input_text", "text": text}]}
     kind = "session.commentary.append" if channel == "speakable" else "session.thinking.append"
     return {"type": kind, "event_id": f"vault_{uuid4().hex[:12]}", "delegation_id": None, "content": text}
+
+
+def memory_context_item(text: str) -> dict[str, Any]:
+    """Live memory and tool route for the current utterance, as an appended system message."""
+    return {"type": "conversation.item.create", "event_id": f"vault_live_{uuid4().hex[:12]}",
+            "item": {"type": "message", "role": "system", "content": [{"type": "input_text", "text": text}]}}
 
 
 def _live_session_update(update: dict[str, Any]) -> dict[str, Any] | None:

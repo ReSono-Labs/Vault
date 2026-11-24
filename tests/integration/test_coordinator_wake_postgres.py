@@ -87,8 +87,10 @@ def test_coordinator_wakes_in_its_chat_and_follows_through(tmp_path, monkeypatch
         if "This turn was started by Vault" in instructions:
             seen["wakes"].append(state)
             assert _latest_input(kwargs).startswith("[Automated message from Vault, not from the user]")
-            # Owner-message tools never reach a turn Vault started on its own.
-            assert "memory_confirm_action" not in names and "memory_prepare_forget" not in names
+            # One sorted tool list for every turn kind (CACHE-LAYOUT); owner-message tools are refused
+            # when a turn Vault started calls them (ConversationToolRuntime.definitions).
+            listed = [tool.name for tool in kwargs["function_tools"] if tool.name != "present_ui"]
+            assert listed == sorted(listed)
             updates = state["updatesSinceLastReply"]
             assert updates, state
             kinds = {item["type"] for item in updates}
@@ -100,14 +102,18 @@ def test_coordinator_wakes_in_its_chat_and_follows_through(tmp_path, monkeypatch
                     await asyncio.sleep(0.05)
                 raise asyncio.CancelledError()
             if "check_in" in kinds:
-                # Rakazo strategic initiative: only ask or message; no action tools (display cards only).
-                assert names <= {"present_ui"}, names
+                # Rakazo strategic initiative: only ask or message. The tool list stays the same (cached
+                # prefix); every action tool call is refused when it runs.
+                tool, raw = call(kwargs, "checkin-try", "checkin-try-call", "scratchpad_add", {"title": "x"})
+                refused = json.loads(await tool.on_invoke_tool(NS(tool_call_id="checkin-try-call"), raw))
+                assert refused["isError"] and "Check-in turns" in refused["content"][0]["text"], refused
                 assert "Draft the investor update" in _latest_input(kwargs)
                 assert "exactly NO_RESPONSE" in _latest_input(kwargs)
                 return finish(kwargs, "Checking in: the investor update draft is still open. Shall I use last month's numbers?")
             if "routine_run" in kinds:
                 run = next(item for item in updates if item["type"] == "routine_run")
-                assert run["summary"] == "Send me the AI headlines"
+                assert run.get("summary") == "Send me the AI headlines" or (
+                    run.get("inThisMessage") and "Send me the AI headlines" in _latest_input(kwargs))
                 assert "do not schedule it again" in _latest_input(kwargs)
                 tool, raw = call(kwargs, "routine-work", "routine-work-call", "scratchpad_add", {
                     "title": "Track lab B funding follow-up"})
@@ -118,10 +124,12 @@ def test_coordinator_wakes_in_its_chat_and_follows_through(tmp_path, monkeypatch
                 assert approval["decision"] == "approved" and approval["kind"] == "worker_create"
                 assert approval["receipt"].get("worker_id")
                 return finish(kwargs, "Your weekday brief is saved for 8:00 on weekdays.")
-            note = next(item for item in updates if item["type"] == "follow_up")["summary"]
-            if note.startswith("Quietly"):
+            # A wake message quoting the update in full carries only a marker in coordinatorState.
+            item = next(item for item in updates if item["type"] == "follow_up")
+            note = item.get("summary") or _latest_input(kwargs)
+            if "Quietly" in note:
                 return finish(kwargs, "NO_RESPONSE")
-            assert note == "Find the AI headlines and report them here."
+            assert "Find the AI headlines and report them here." in note
             # Vault (2026-11-19): in a turn Vault started, the coordinator's own follow-up is saved at once.
             tool, raw = call(kwargs, "wake-follow", "wake-follow-call", "background_follow_up", {
                 "note": "Check whether lab B's funding news is confirmed.", "delay_minutes": 120})

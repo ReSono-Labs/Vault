@@ -194,8 +194,10 @@ def from_realtime_event(payload: Any) -> TokenCounts:
 class UsageRecorder:
     """Writes usage rows to vault_private.vault_model_usage (migration 0006)."""
 
-    def __init__(self, *, database_url: str) -> None:
+    def __init__(self, *, database_url: str, watch: Any = None) -> None:
         self._database_url = database_url
+        # CACHE-NOTICE: told about every saved row (providers/cache/watch.py).
+        self.watch = watch
 
     def _connect(self):
         import psycopg
@@ -215,6 +217,8 @@ class UsageRecorder:
                  purpose[:96], counts.input_tokens, counts.cached_tokens, counts.cache_write_tokens,
                  counts.output_tokens, counts.reasoning_tokens),
             )
+        if self.watch is not None:
+            self.watch.observe(scope, provider=provider, model=model, purpose=purpose, counts=counts)
 
     def write_voice(self, *, user_id: str, workspace_id: str, voice_session_id: str,
                     counts: TokenCounts) -> None:
@@ -230,6 +234,14 @@ class UsageRecorder:
         provider, model = (str(row[0]), str(row[1])) if row else ("voice", None)
         self.write(UsageScope(user_id, workspace_id), provider=provider, model=model,
                    purpose="voice", counts=counts)
+
+
+def cache_rejected(spec: Any, provider: str, model: str) -> None:
+    """The provider refused a cache adapter's hint: tell the owner once (CACHE-NOTICE)."""
+    recorder, scope = _RECORDER, _SCOPE.get()
+    watch = getattr(recorder, "watch", None)
+    if watch is not None and scope is not None:
+        watch.rejected(scope, spec, provider, model)
 
 
 def record_voice_event(*, user_id: str, workspace_id: str, voice_session_id: str, payload: Any) -> None:

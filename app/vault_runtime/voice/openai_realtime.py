@@ -90,7 +90,7 @@ class OpenAIRealtimeProvider:
         }
         if self._organization:
             headers["OpenAI-Organization"] = self._organization
-        session = build_openai_realtime_session_object(request)
+        session = with_cache_truncation(build_openai_realtime_session_object(request))
         try:
             response = self._transport(url, headers, {"session": session})
         except httpx.HTTPError as exc:
@@ -121,7 +121,7 @@ class OpenAIRealtimeProvider:
     ) -> RealtimeSessionResult:
         offer = normalize_webrtc_sdp(request.offer_sdp or "")
         validate_webrtc_offer(offer)
-        session_object = build_openai_realtime_session_object(request)
+        session_object = with_cache_truncation(build_openai_realtime_session_object(request))
         answer = self._create_oauth_realtime_call(
             access_token=credential.value,
             offer_sdp=offer,
@@ -141,7 +141,7 @@ class OpenAIRealtimeProvider:
         """Create the call with Vault's credential (API key or ChatGPT sign-in) and keep its call_id."""
         offer = normalize_webrtc_sdp(request.offer_sdp or "")
         validate_webrtc_offer(offer)
-        session_object = build_openai_realtime_session_object(request)
+        session_object = with_cache_truncation(build_openai_realtime_session_object(request))
         answer, call_id = self._realtime_call(access_token=credential.value, offer_sdp=offer,
                                               session=session_object, organization=self._organization)
         if not call_id:
@@ -437,6 +437,14 @@ def build_subscription_live_session_object(request: RealtimeSessionRequest) -> d
         "delegation": {"type": "client"},
         **({"input": greeting} if greeting else {}),
     }
+
+
+def with_cache_truncation(session: dict[str, Any]) -> dict[str, Any]:
+    """Long calls drop the oldest part of the conversation in one larger step instead of a little
+    on every turn, so the cached prompt prefix survives (CACHE-VOICE, OpenAI retention_ratio)."""
+    if session.get("type") == "realtime":
+        session = {**session, "truncation": {"type": "retention_ratio", "retention_ratio": 0.8}}
+    return session
 
 
 def build_openai_realtime_session_object(request: RealtimeSessionRequest) -> dict[str, Any]:

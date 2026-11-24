@@ -6,6 +6,7 @@ import { VoiceLivePreparation } from "./voiceLivePreparation";
 const delta=(text:string,item="asr") => ({type:"conversation.item.input_audio_transcription.delta",item_id:item,content_index:0,delta:text});
 const ready=(memories:{id:string;text:string}[]=[]) => ({revision:1,state:"ready",memories:memories.map(m => ({...m,methods:[]})),tools:[]});
 
+const itemText=(e:any) => e?.type==="conversation.item.create" ? String(e.item?.content?.[0]?.text ?? "") : "";
 beforeEach(() => {
   vi.clearAllMocks();
   api.voicePreparation.mockResolvedValue(ready());
@@ -25,14 +26,15 @@ it("searches on partial speech while the user is still talking and never gates t
   live.transcript(delta(" contacts please"));
   await vi.waitFor(() => expect(api.prepareVoice).toHaveBeenCalledWith("voice",
     expect.objectContaining({text:"Find my contacts please",revision:2})));
-  await vi.waitFor(() => expect(send.mock.calls.some(([e]) => String(e.session?.instructions).includes("Relevant fact"))).toBe(true));
+  // Memory is appended as a system item; the cached session instructions are never rewritten.
+  await vi.waitFor(() => expect(send.mock.calls.some(([e]) => itemText(e).includes("Relevant fact"))).toBe(true));
   const updates=send.mock.calls.map(([e]) => e);
-  expect(updates.every(e => e.type==="session.update" && e.session.type==="realtime")).toBe(true);
+  expect(updates.every(e => e.type==="conversation.item.create" && e.item.role==="system")).toBe(true);
   expect(updates.some(e => e.type==="response.create")).toBe(false);
   live.close();
 });
 
-it("keeps retrieved memory in the instructions after the indicator hides, until the next utterance",async () => {
+it("keeps retrieved memory in the conversation after the indicator hides, and never rewrites the instructions",async () => {
   vi.useFakeTimers({shouldAdvanceTime:true});
   const send=vi.fn(),display=vi.fn();
   const live=new VoiceLivePreparation("voice",send,display);
@@ -46,7 +48,7 @@ it("keeps retrieved memory in the instructions after the indicator hides, until 
   expect(display).toHaveBeenCalledWith(null);
   expect(send).not.toHaveBeenCalled(); // memory still applies to the in-flight answer and tool follow-ups
   live.speechStarted("next");
-  expect(send.mock.calls.at(-1)?.[0]).toEqual({type:"session.update",session:{type:"realtime",instructions:"Base"}});
+  expect(send.mock.calls.some(([e]) => e.type==="session.update")).toBe(false);
   live.close();
 });
 
@@ -74,21 +76,19 @@ it("rejects a late result from a prior utterance and publishes the current one",
   live.close();
 });
 
-it("OAuth conversation transcripts update instructions without creating a response and preserve mode updates", async () => {
+it("OAuth conversation transcripts add memory without creating a response and leave mode updates untouched", async () => {
   const send=vi.fn(),live=new VoiceLivePreparation("voice",send,vi.fn(),true);
   live.sessionUpdate({type:"session.update",session:{instructions:"Original mode"}});
   api.voicePreparation.mockResolvedValue({revision:1,state:"searching",memories:[{id:"memory",text:"Relevant fact",methods:[]}],tools:[]});
   live.speechStarted("item");
   live.completedTranscript("item","Find my contacts");
   await vi.waitFor(() => expect(send).toHaveBeenCalled());
-  expect(send.mock.calls[0][0]).toMatchObject({type:"session.update",session:{instructions:expect.stringContaining("Original mode")}});
-  expect(send.mock.calls[0][0].session.instructions).toContain("Relevant fact");
+  expect(itemText(send.mock.calls[0][0])).toContain("Relevant fact");
   const updated=live.sessionUpdate({type:"session.update",session:{instructions:"New mode",tools:[]}});
-  expect((updated.session as any).instructions).toContain("New mode");
-  expect((updated.session as any).instructions).toContain("Relevant fact");
-  expect(send.mock.calls.every(([e]) => e.type==="session.update")).toBe(true);
+  expect((updated.session as any).instructions).toBe("New mode");
+  expect(send.mock.calls.every(([e]) => e.type==="conversation.item.create")).toBe(true);
   live.speechStarted("next");
-  expect(send.mock.calls.at(-1)?.[0]).toEqual({type:"session.update",session:{type:"realtime",instructions:"New mode"}});
+  expect(send.mock.calls.some(([e]) => e.type==="session.update")).toBe(false);
   live.close();
 });
 
@@ -132,7 +132,7 @@ it("keeps memory and the panel while speech continues, and ignores superseded 's
   await vi.waitFor(() => expect(api.voicePreparation).toHaveBeenCalledWith("voice",expect.any(String),2));
   await new Promise(resolve => setTimeout(resolve, 30));
   expect(display).not.toHaveBeenCalled();  // no clear between words
-  expect(send).not.toHaveBeenCalled();     // memory context stays in the instructions
+  expect(send).not.toHaveBeenCalled();     // the memory item already sent stays in the conversation
   live.close();
 });
 
@@ -153,9 +153,9 @@ it("hands the live tool route to the agent as a hint and reports it", async () =
     tools:[{id:"builtin.contacts-search.v1",name:"contacts_search",description:"Propose contacts_search",kind:"catalog_proposal"}]});
   live.speechStarted("item");
   live.transcript(delta("Find Sarah in my contacts"));
-  await vi.waitFor(() => expect(send.mock.calls.some(([e]) => String(e.session?.instructions).includes("Live tool route"))).toBe(true));
-  const update=send.mock.calls.map(([e]) => e).find(e => String(e.session?.instructions).includes("Live tool route"));
-  expect(update.session.instructions).toContain("contacts_search");
+  await vi.waitFor(() => expect(send.mock.calls.some(([e]) => itemText(e).includes("Live tool route"))).toBe(true));
+  const update=send.mock.calls.map(([e]) => e).find(e => itemText(e).includes("Live tool route"));
+  expect(itemText(update)).toContain("contacts_search");
   expect(send.mock.calls.some(([e]) => e.type==="response.create")).toBe(false);
   await vi.waitFor(() => expect(api.voicePreparationDelivered).toHaveBeenCalledWith("voice",expect.any(String),0,1));
   live.close();

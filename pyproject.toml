@@ -38,6 +38,7 @@ include = ["app*"]
 "app.vault_runtime.live_memory" = ["VOICE_MEM_LICENSE.txt"]
 "app.vault_runtime.migrations" = ["*.sql"]
 "app.vault_runtime.providers" = ["models-dev.json.gz", "MODELS_DEV_LICENSE.txt"]
+"app.vault_runtime.providers.cache" = ["builtin/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,0 +1,9 @@
+{
+  "id": "gemini",
+  "version": 1,
+  "description": "Gemini: implicit caching of a stable prefix (system instruction and tools first); no hint to send.",
+  "match": {"providers": ["gemini"]},
+  "group": {"place": "none"},
+  "usage": {"input": "prompt_tokens", "cached": "prompt_tokens_details.cached_tokens"},
+  "minTokens": 1024
+}

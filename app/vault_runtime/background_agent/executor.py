@@ -497,6 +497,15 @@ class ResumableBackgroundExecutor:
         skill_catalog = await asyncio.to_thread(
             self._skill_catalog, scope, {str(item["name"]) for item in tools.definitions()},
         )
+        # Prompt cache adapter (CACHE-BUILTIN): one grouping key per person and model for all
+        # background runs, whose instructions and tools are the same from run to run.
+        from app.vault_runtime.providers import cache as prompt_cache
+        cache_spec = None if self._model_factory is not None else prompt_cache.spec_for(
+            endpoint.usage_provider, auth_method, endpoint.model_api, model_id,
+            user_id=scope.user_id, workspace_id=scope.workspace_id)
+        cache_settings = prompt_cache.model_settings_kwargs(
+            cache_spec, prompt_cache.group_key(scope.user_id, scope.workspace_id, "background", model_id),
+            model_api=endpoint.model_api)
         agent = Agent(
             name="ReSono Background Agent",
             instructions=background_instructions(request) + skill_catalog,
@@ -505,7 +514,8 @@ class ResumableBackgroundExecutor:
                 # The OpenAI-compatible adapter sends neither: many servers reject them.
                 reasoning=Reasoning(effort="medium", summary="auto") if endpoint.sends_reasoning else None,
                 store=False if base_url and endpoint.model_api == "responses" else None,
-            ) if isinstance(model_obj, str) else ModelSettings(),
+                **cache_settings,
+            ) if isinstance(model_obj, str) else ModelSettings(**cache_settings),
             tools=function_tools,
             # The SDK enforces the result's exact shape (structured output). Without it the model
             # guessed field names and status words from the prose, and Vault rejected the run.
@@ -634,6 +644,15 @@ class ResumableBackgroundExecutor:
                     return ExecutionOutcome(WorkState.FAILED, failure_code=code, failure_message=str(stored_err)[:2048])
             if uncertain_effect[0] or write_in_flight[0]:
                 return ExecutionOutcome(WorkState.UNKNOWN, failure_code="effect_outcome_unknown")
+            if cache_settings and turns_used[0] == prior_turns and prompt_cache.rejected_hint(cache_spec, exc):
+                # The provider refused the cache hint before any answer: the adapter is not used
+                # again in this process, and the run fails retryable (CACHE-SPEC).
+                prompt_cache.mark_stale(cache_spec)
+                from app.vault_runtime import model_usage
+                with model_usage.usage_scope(scope.user_id, scope.workspace_id):
+                    model_usage.cache_rejected(cache_spec, endpoint.usage_provider, model_id)
+                return ExecutionOutcome(WorkState.FAILED, failure_code="cache_hint_rejected",
+                                        failure_message="The provider refused the prompt cache hint; it is now off.")
             return ExecutionOutcome(WorkState.FAILED, failure_code=type(exc).__name__.lower()[:120],
                                     failure_message=str(exc)[:2048])
         finally:

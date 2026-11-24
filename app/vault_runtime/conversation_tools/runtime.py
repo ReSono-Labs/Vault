@@ -21,6 +21,18 @@ class ConversationToolRuntime:
         self.genui = genui
         self.used_tools = []
         self.cards = 0
+        self._refusal = None
+
+    def refuse_all(self,reason):
+        """Every tool call in this turn is refused when it runs; the list the model sees is unchanged."""
+        self._refusal = reason
+
+    def listed_definitions(self):
+        """The tools shown to the model: the same set for owner, wake and check-in turns, so the
+        provider can reuse the cached request prefix (CACHE-LAYOUT). Owner-message tools are still
+        refused on wake turns when called (definitions() decides what may run)."""
+        return tuple(d for d in self.catalog.definitions_for(AgentKind.VOICE,user_id=self.principal.user_id,
+            workspace_id=self.principal.workspace_id,conversation=True) if d.tool_id != "builtin.voice.mode-switch.v1")
 
     def observe_calls(self,calls):
         for identity,value in calls.items():
@@ -117,6 +129,9 @@ class ConversationToolRuntime:
         definition = next((d for d in self.definitions() if d.name==name),None)
         def event(state,**extra):
             self.store.append(self.principal,self.turn,self.owner,"tool_status",dict(callId=call_id,name=name,state=state,**extra))
+        if self._refusal is not None:
+            event("denied")
+            return ToolInvocationResult(self._refusal,is_error=True)
         if definition is None or not self.authority.authorize(definition,context):
             event("denied")
             return ToolInvocationResult("Tool is not granted in this conversation's current scope.",is_error=True)

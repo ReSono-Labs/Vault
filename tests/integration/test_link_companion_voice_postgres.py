@@ -209,12 +209,18 @@ def test_companion_voice_uses_live_memory_and_tool_route_like_browser(mounted, m
     _until(lambda: engine.updates)  # Speech start registers the utterance before words arrive (as on a real call).
     for delta in ("When does Dana ", "like calls?"):
         words.push(type="conversation.item.input_audio_transcription.delta", item_id="w1", content_index=0, delta=delta)
-    _until(lambda: any(e.get("type") == "session.update" and "Dana prefers morning calls" in e["session"]["instructions"]
+    # Live memory is appended as a system item; the session instructions stay as they were, so the
+    # provider keeps the cached prompt (CACHE-VOICE).
+    def memory_text(event):
+        return " ".join(part.get("text", "") for part in (event.get("item") or {}).get("content") or [])
+    _until(lambda: any(e.get("type") == "conversation.item.create" and "Dana prefers morning calls" in memory_text(e)
                        for e in call_band.sent))
-    update = next(e for e in call_band.sent if e.get("type") == "session.update"
-                  and "Dana prefers morning calls" in e["session"]["instructions"])
-    assert update["session"]["instructions"].startswith(calls[0]["instructions"]), "mode instructions keep authority"
-    assert "Live tool route" in update["session"]["instructions"] and "contacts_search" in update["session"]["instructions"]
+    update = next(e for e in call_band.sent if e.get("type") == "conversation.item.create"
+                  and "Dana prefers morning calls" in memory_text(e))
+    assert update["item"]["role"] == "system"
+    assert not any(e.get("type") == "session.update" and "Dana prefers" in str(e.get("session", {}).get("instructions"))
+                   for e in call_band.sent), "instructions are never rewritten with live memory"
+    assert "Live tool route" in memory_text(update) and "contacts_search" in memory_text(update)
     texts = [p["text"] for s, p in engine.updates]
     assert texts[0] == "" and texts[-1] == "When does Dana like calls?"
     assert all(s == f"voice-live:{sid}" for s, _ in engine.updates), "same source as browser Voice"

@@ -4,18 +4,18 @@ import { localApi } from "./localApi";
 /**
  * Voice transport adapter only. The server owns the shared VoiceMem/decision loop.
  * Live transcript text is posted while the user is still speaking; retrieved memory is
- * folded into the session instructions so the Voice agent answers natively and is never
- * held back waiting for retrieval.
+ * added to the conversation as a system message so the Voice agent answers natively and is
+ * never held back waiting for retrieval, while the cached session prompt stays unchanged.
  */
 export class VoiceLivePreparation {
   private baseInstructions = "";
   private memoryContext = "";
-  /** Track existing mode instructions; live memory never replaces their authority. */
+  /** Mode updates pass through unchanged. Live memory is never folded into the instructions
+   *  (CACHE-VOICE): rewriting them would throw away the provider's cached session prompt. */
   sessionUpdate(event: Record<string, unknown>): Record<string, unknown> {
     const session = event.session as Record<string, unknown> | undefined;
-    if (event.type !== "session.update" || typeof session?.instructions !== "string") return event;
-    this.baseInstructions = session.instructions;
-    return { ...event, session: { ...session, instructions: this.baseInstructions + this.memoryContext } };
+    if (event.type === "session.update" && typeof session?.instructions === "string") this.baseInstructions = session.instructions;
+    return event;
   }
   /** Mirror the server's last authorized memory and tool route for this utterance into the agent instructions. */
   private updateMemory(value: Preparation | null) {
@@ -29,7 +29,9 @@ export class VoiceLivePreparation {
       tools.join(", ") + ". If it fits, call it right away instead of deliberating; otherwise ignore it. Normal tool rules and confirmations still apply.";
     if (context === this.memoryContext) return;
     this.memoryContext = context;
-    this.send({type:"session.update",session:{type:"realtime",instructions:this.baseInstructions + context}});
+    // Appended as a system item, so the cached instructions and conversation stay intact.
+    if (context) this.send({type:"conversation.item.create",event_id:`vault_live_${Date.now().toString(36)}`,
+      item:{type:"message",role:"system",content:[{type:"input_text",text:context.trim()}]}});
     const utteranceId = this.active?.utterance;
     if ((memories.length || tools.length) && utteranceId) // Count-only receipt so live delivery is observable server-side.
       void localApi.voicePreparationDelivered(this.session, utteranceId, memories.length, tools.length).catch(() => {});

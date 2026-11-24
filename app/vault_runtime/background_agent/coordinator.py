@@ -961,6 +961,11 @@ class BackgroundCoordinator:
             state["scratchpad"] = scratchpad
         with self._repo._connect() as connection, connection.cursor() as cursor:
             self._repo._owner(cursor, scope)
+            # CACHE-NOTICE: told once, in the coordinator's next reply (no turn of its own).
+            from app.vault_runtime.providers.cache.watch import pending_notices
+            notices = pending_notices(cursor, scope.user_id, scope.workspace_id)
+            if notices:
+                state["cacheNotices"] = notices
             cursor.execute(
                 """SELECT w.work_id, w.state, w.request_json->'request'->>'objective' AS objective,
                           w.request_json->'destination'->>'role_key' AS role_key, w.routine_id, w.updated_at

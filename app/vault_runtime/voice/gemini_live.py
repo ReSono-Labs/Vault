@@ -85,6 +85,10 @@ def _live_config(request: RealtimeSessionRequest) -> dict[str, Any]:
             "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": request.voice or "Kore"}}},
         },
         "inputAudioTranscription": {}, "outputAudioTranscription": {},
+        # CACHE-VOICE: long calls compress the oldest turns instead of ending, and a dropped
+        # connection can resume the same session (and its cached context).
+        "contextWindowCompression": {"slidingWindow": {}},
+        "sessionResumption": {},
     }
     if request.instructions:
         config["systemInstruction"] = {"parts": [{"text": request.instructions}]}

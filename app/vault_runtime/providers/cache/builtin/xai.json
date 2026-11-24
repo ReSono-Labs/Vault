@@ -1,0 +1,10 @@
+{
+  "id": "xai",
+  "version": 1,
+  "description": "xAI Responses: prompt_cache_key routes a conversation to the same server, where its cache lives.",
+  "match": {"providers": ["xai"], "modelApis": ["responses"]},
+  "group": {"place": "body", "name": "prompt_cache_key"},
+  "include": ["reasoning.encrypted_content"],
+  "usage": {"input": "input_tokens", "cached": "input_tokens_details.cached_tokens"},
+  "minTokens": 1024
+}

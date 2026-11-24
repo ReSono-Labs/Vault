@@ -1,0 +1,10 @@
+{
+  "id": "openai-api",
+  "version": 1,
+  "description": "OpenAI API key: automatic prefix caching; a stable prompt_cache_key per job keeps requests on the same cache.",
+  "match": {"providers": ["openai"], "modelApis": ["responses", "chat_completions"]},
+  "group": {"place": "body", "name": "prompt_cache_key"},
+  "include": ["reasoning.encrypted_content"],
+  "usage": {"input": "input_tokens", "cached": "input_tokens_details.cached_tokens"},
+  "minTokens": 1024
+}

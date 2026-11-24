@@ -263,6 +263,11 @@ def build_local_app(config: VaultLocalApiConfig) -> VaultLocalApiApp:
     register_memory_tools(catalog=catalog, repository=memories, service=memory_service)
     register_contacts_tools(catalog=catalog, store=personal_data, background_actions=background_action_bridge)
     register_web_search_tool(catalog=catalog, credentials=provider_credentials)
+    from app.vault_runtime.providers.cache.builder import CacheAdapterStore
+    try:
+        CacheAdapterStore(database_url=database_url).load_all()   # approved adapters (CACHE-BUILDER)
+    except Exception:
+        logging.getLogger(__name__).warning("cache_adapters_unavailable")
     register_builtin_plugin_tools(catalog=catalog, repository=builtin_plugins, credentials=provider_credentials)
     decision_review = None
     if config.decision_review_enabled:
@@ -270,6 +275,10 @@ def build_local_app(config: VaultLocalApiConfig) -> VaultLocalApiApp:
         decision_review = VoiceDecisionReview(database_url=database_url,catalog=catalog,credentials=provider_credentials,
             repository_type=DecisionRuleRepository)
     notifications = NotificationRepository(database_url=database_url)
+    # CACHE-NOTICE: the usage recorder tells the cache watch about every call.
+    from app.vault_runtime.providers.cache.watch import CacheWatch
+    model_usage.configure(model_usage.UsageRecorder(
+        database_url=database_url, watch=CacheWatch(database_url=database_url, notify=notifications.create)))
 
     background_coordinator = None
     resumable_executor = None
@@ -307,6 +316,9 @@ def build_local_app(config: VaultLocalApiConfig) -> VaultLocalApiApp:
         background_coordinator_holder.append(background_coordinator)
         background_routines_holder.append(background_routines)
         from app.vault_runtime.background_agent.coordinator_tools import register_background_conversation_tools
+        # The coordinator's cache adapter tools (CACHE-BUILDER) live with its other chat tools.
+        from app.vault_runtime.providers.cache.builder import register_cache_adapter_tools
+        register_cache_adapter_tools(catalog=catalog, database_url=database_url, credentials=provider_credentials)
 
         register_background_conversation_tools(
             catalog=catalog, database_url=database_url,
