@@ -7,6 +7,14 @@ All notable changes to Vault are listed here. The version comes from
 
 ### Link
 
+- **Files and images in Link replies.** Vault can attach files from its own files and images it
+  makes with the owner's AI account (OpenAI, ChatGPT sign-in, xAI or Gemini, from AI setup) to a
+  reply in the Link app, with the new chat tools `reply_attach_file` and `reply_generate_image`.
+  Images (PNG, JPEG, GIF, WebP, HEIC) and documents (PDF, text, Markdown, CSV, JSON, RTF, DOCX,
+  XLSX, PPTX) are checked by content; SVG, HTML, macros, programs and archives are never sent. The
+  Link run view carries them in `files[]`, and the Front Door advertises `files_out` and, when an
+  image account is connected, `image_generation`. See `docs/development/LINK-REPLY-FILES.md`.
+
 - **Images from Link no longer block later images:** when Vault refused a Link message, the
   images staged for it stayed and counted against the chat's file limit, so every later image
   was refused. They are now released. Refusals from Link chat and the Front Door include Vault's

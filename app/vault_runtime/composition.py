@@ -628,6 +628,21 @@ def build_local_app(config: VaultLocalApiConfig) -> VaultLocalApiApp:
         ) if routing_available(provider_credentials, principal) else None
     from app.vault_runtime.conversation.attachments import ConversationAttachments
     conversation_runtime.attachments=ConversationAttachments(database_url=database_url,storage=workspace_storage)
+    # Link reply files (SHAREDUX C-FILES, C-DOCS, C-IMAGEGEN): files and generated images the
+    # agent attaches to a Link reply; the Link run view carries them in files[].
+    from app.vault_runtime.link_companion.image_generation import ImageGenerator
+    from app.vault_runtime.link_companion.reply_file_tools import (
+        LinkReplyFiles, link_turn_checker, register_reply_file_tools)
+    from app.vault_runtime.link_companion.reply_files import ReplyFileStore
+    link_reply_store = ReplyFileStore(data_root / "runtime" / "link-reply-files")
+    link_image_generator = ImageGenerator(credentials=provider_credentials)
+    link_reply_definitions = register_reply_file_tools(
+        catalog=catalog, store=link_reply_store, is_link_turn=link_turn_checker(database_url),
+        linked=lambda _user, _workspace: (link_companion.current_link() or {}).get("status") == "paired",
+        workspace_files=workspace_files, generator=link_image_generator)
+    conversation_runtime.link_reply_files = LinkReplyFiles(
+        store=link_reply_store, generator=link_image_generator, authority=tool_authority,
+        definitions=link_reply_definitions)
     from app.vault_runtime.memory.chat_learning import ChatMemoryLearning
     conversation_runtime.memory_learning = ChatMemoryLearning(database_url=database_url,
         memories=memories,voice_learning=voice_learning,runtime_store=conversation_runtime.store,

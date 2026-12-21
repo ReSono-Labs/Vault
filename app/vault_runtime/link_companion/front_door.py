@@ -36,12 +36,22 @@ class FrontDoorError(Exception):
         self.status, self.code = status, code
 
 
-def capabilities(*, images: bool) -> dict[str, Any]:
+def capabilities(*, images: bool, files_out: bool = False, image_generation: bool = False) -> dict[str, Any]:
     """What Vault's owner chat supports over the Front Door (support only, never authorization).
 
     Vault turns always run in the background and are polled; Vault does not stream partial text
     and its turns are not steerable, so those operations are reported as unsupported. Voice keeps
-    using the direct WebRTC companion routes, so the Front Door voice tunnel is unsupported."""
+    using the direct WebRTC companion routes, so the Front Door voice tunnel is unsupported.
+
+    ``files_out``: replies can carry files (reply_files.py). ``image_generation`` (C-IMAGEGEN) is
+    present only when an account that can make images is connected; without one the key is left
+    out, as Link's vector ``imagegen-02-not-advertised`` expects."""
+    features: dict[str, Any] = {
+        "images_in": images, "files_out": files_out, "cards": ["link_cards_v1"],
+        "approvals": True, "drafts": True, "activity": True, "a2a_sender": False,
+    }
+    if files_out and image_generation:
+        features["image_generation"] = True
     return {
         "front_door_version": FRONT_DOOR_VERSION,
         "open_responses_version": OPEN_RESPONSES_VERSION,
@@ -52,10 +62,7 @@ def capabilities(*, images: bool) -> dict[str, Any]:
             "responses_stream": False, "chat_completions": False,
             "previous_response_id": True, "idempotency_key": True,
         },
-        "features": {
-            "images_in": images, "files_out": False, "cards": ["link_cards_v1"],
-            "approvals": True, "drafts": True, "activity": True, "a2a_sender": False,
-        },
+        "features": features,
         "voice": {"supported": False, "state": "unsupported", "reason": "voice_unsupported", "profiles": []},
     }
 
@@ -215,6 +222,9 @@ def _output(body: dict[str, Any]) -> list[dict[str, Any]]:
     text = "\n\n".join(texts)
     if text:
         output.append({"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": text}]})
+    # Reply files (C-FILES.3 inline form): the run view's files[] are already output_file items.
+    output.extend(item for item in body.get("files") or []
+                  if isinstance(item, dict) and item.get("type") == "output_file")
     return output
 
 

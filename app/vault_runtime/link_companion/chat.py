@@ -103,6 +103,7 @@ def handle_chat(runtime: Any, principal: Any, *, method: str, parts: list[str], 
                 raise ChatRejected("invalid client_message_id")
             key = client_id or str(uuid4())
             conversation = store.load(principal, conversation_id)
+            _grant_reply_file_tools(runtime, principal)
             attachment_ids = []
             if images:
                 if runtime.attachments is None:
@@ -247,6 +248,14 @@ def handle_chat(runtime: Any, principal: Any, *, method: str, parts: list[str], 
                     body["text"] = "\n\n".join(m["text"] for m in messages if m.get("text")) or body["text"]
             if messages:
                 body["messages"] = messages
+            # C-FILES.6 (U2): the files the agent attached to this reply, as Front Door
+            # output_file items in files[] (link_companion/reply_files.py).
+            reply_files = getattr(runtime, "link_reply_files", None)
+            if reply_files is not None:
+                from app.vault_runtime.link_companion.reply_files import add_run_view_files
+                add_run_view_files(reply_files.store, body, user_id=principal.user_id,
+                                   workspace_id=principal.workspace_id, conversation_id=conversation_id,
+                                   turn_id=turn_id)
         elif state == "failed":
             body["error"] = "interrupted" if status["state"] == "interrupted" else "failed"
         else:
@@ -314,6 +323,17 @@ def handle_chat(runtime: Any, principal: Any, *, method: str, parts: list[str], 
         return respond(200, {"id": payload["id"], "result": result})
 
     return None
+
+
+def _grant_reply_file_tools(runtime: Any, principal: Any) -> None:
+    """The reply file tools' built-in grants for this owner (once per process)."""
+    reply_files = getattr(runtime, "link_reply_files", None)
+    if reply_files is None:
+        return
+    try:
+        reply_files.ensure_grants(principal)
+    except Exception:
+        _LOG.warning("link_companion_reply_file_grants_failed")
 
 
 APPROVAL_CONFIRMATION_WAIT_SECONDS = 90
