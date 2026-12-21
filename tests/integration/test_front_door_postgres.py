@@ -71,7 +71,7 @@ def test_front_door_turns_history_drafts_cancel_and_auth(mounted):
     assert caps.payload["front_door_version"] == "1" and caps.payload["level"] == "L1"
     ops = caps.payload["operations"]
     assert ops["responses_create"] and ops["responses_background"] and ops["responses_poll"] and ops["responses_cancel"]
-    assert not ops["responses_sync"] and not ops["responses_steer"] and not ops["responses_stream"]
+    assert not ops["responses_sync"] and ops["responses_steer"] and not ops["responses_stream"]
     assert ops["previous_response_id"] and ops["idempotency_key"] and not ops["chat_completions"]
     assert caps.payload["features"]["cards"] == ["link_cards_v1"] and caps.payload["features"]["approvals"]
     assert caps.payload["voice"] == {"supported": False, "state": "unsupported", "reason": "voice_unsupported",
@@ -117,20 +117,31 @@ def test_front_door_turns_history_drafts_cancel_and_auth(mounted):
     assert _fd(m, "POST", "/link/v1/drafts", token,
                {"conversation": "", "draft_id": "d_02", "revision": 0, "text": "x"}).payload["state"] == "off"
 
-    # Steer is reported unsupported and never reaches the turn (ctrl-07).
-    assert _fd(m, "POST", f"/link/v1/responses/{response_id}/steer", token,
-               {"text": "change course", "link_conversation": "sess-1", "message_id": "s1"}).status_code == 501
+    # Link STEER-GLOBAL (SG-4): a finished turn takes no steer (409 turn_ended: Link sends the text
+    # as the next message).
+    late = _fd(m, "POST", f"/link/v1/responses/{response_id}/steer", token,
+               {"text": "change course", "link_conversation": "sess-1", "message_id": "s1"})
+    assert late.status_code == 409 and late.payload["error"]["code"] == "turn_ended", late.payload
 
     # Cancel stops a running turn (turn-03).
-    release = []
+    release, started = [], []
 
     async def slow(**kwargs):
+        started.append(True)
         while not release:
             sleep(0.02)
         return finish(kwargs, "Too late")
 
     runtime.runner = slow
     running = _create(m, token, "Long job", "m:sess-1:cmr-005")
+    # A running owner turn takes the steer (delivered before its next model call).
+    deadline = monotonic() + 15
+    while not started and monotonic() < deadline:
+        sleep(0.02)
+    steered = _fd(m, "POST", f"/link/v1/responses/{running.payload['id']}/steer", token,
+                  {"text": "Only the summary", "link_conversation": "sess-1", "message_id": "s2"},
+                  {"Idempotency-Key": "s2"})
+    assert steered.status_code == 200 and steered.payload["accepted"] is True, steered.payload
     cancelled = _fd(m, "POST", f"/v1/responses/{running.payload['id']}/cancel", token)
     assert cancelled.status_code == 200 and cancelled.payload["status"] == "cancelled"
     release.append(True)

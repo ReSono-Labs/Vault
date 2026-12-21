@@ -66,7 +66,13 @@ class ConversationToolRuntime:
                 params_json_schema=definition.input_schema,on_invoke_tool=invoke,strict_json_schema=False))
         if self.genui:
             tools.append(self._present_tool())
-        return tools
+        # Link STEER-GLOBAL (SG-4): an owner turn's model run takes the owner's steers (a Vault
+        # wake or check-in turn has no owner to steer it).
+        from app.vault_runtime.conversation import steer
+        turn_tools = steer.TurnFunctionTools(tools)
+        if not self.turn.submission_key.startswith("vault-wake:"):
+            turn_tools.steer_source = steer.open_turn(self.principal, self.turn.turn_id)
+        return turn_tools
 
     def _present_tool(self):
         from agents import FunctionTool
