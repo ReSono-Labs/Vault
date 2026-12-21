@@ -77,6 +77,8 @@ async def run_agent_turn(
         cache_spec, prompt_cache.group_key(getattr(scope, "user_id", None), getattr(scope, "workspace_id", None),
                                            agent_name, model, cache_group), model_api=model_api)
     responses_seen = [0]
+    # A chat turn's tools carry its steer inbox (conversation/steer.py); other runs have none.
+    steer_source = getattr(function_tools, "steer_source", None)
 
     async def attempt(cache_settings):
             model_settings = ModelSettings(
@@ -95,6 +97,10 @@ async def run_agent_turn(
                 output_type=output_type,
             )
             run_config = RunConfig(model_provider=provider) if provider is not None else RunConfig()
+            if steer_source is not None:
+                # Link STEER-GLOBAL (SG-4): the owner's steers reach every later model call.
+                from app.vault_runtime.conversation.steer import SteerInputFilter
+                run_config.call_model_input_filter = SteerInputFilter(steer_source)
             class ObservationHooks(RunHooks):
                 async def on_llm_start(self, _context, _agent, _system_prompt, _input_items) -> None:
                     if cancel_requested is not None and cancel_requested():
@@ -179,6 +185,8 @@ async def run_agent_turn(
             model_usage.cache_rejected(cache_spec, usage_provider or model_usage.provider_for_base_url(base_url), model)
             return await attempt({})
     finally:
+        if steer_source is not None:
+            steer_source.close()
         if provider is not None:
             await provider.aclose()
         if client is not None:

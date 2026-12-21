@@ -39,9 +39,10 @@ class FrontDoorError(Exception):
 def capabilities(*, images: bool, files_out: bool = False, image_generation: bool = False) -> dict[str, Any]:
     """What Vault's owner chat supports over the Front Door (support only, never authorization).
 
-    Vault turns always run in the background and are polled; Vault does not stream partial text
-    and its turns are not steerable, so those operations are reported as unsupported. Voice keeps
-    using the direct WebRTC companion routes, so the Front Door voice tunnel is unsupported.
+    Vault turns always run in the background and are polled; Vault does not stream partial text, so
+    streaming is reported as unsupported. An owner turn takes Link's steer before its next model call
+    (``responses_steer``, conversation/steer.py). Voice keeps using the direct WebRTC companion
+    routes, so the Front Door voice tunnel is unsupported.
 
     ``files_out``: replies can carry files (reply_files.py). ``image_generation`` (C-IMAGEGEN) is
     present only when an account that can make images is connected; without one the key is left
@@ -58,7 +59,7 @@ def capabilities(*, images: bool, files_out: bool = False, image_generation: boo
         "level": "L1",
         "operations": {
             "responses_create": True, "responses_sync": False, "responses_background": True,
-            "responses_poll": True, "responses_cancel": True, "responses_steer": False,
+            "responses_poll": True, "responses_cancel": True, "responses_steer": True,
             "responses_stream": False, "chat_completions": False,
             "previous_response_id": True, "idempotency_key": True,
         },
@@ -83,7 +84,7 @@ def handle(runtime: Any, principal: Any, *, method: str, path: str, payload: dic
         if rest[1:] == ["approval"]:
             return 200, _approval(runtime, principal, rest[0], payload)
         if rest[1:] == ["steer"]:
-            raise FrontDoorError(501, "unsupported")
+            return 200, _steer(runtime, principal, rest[0], payload, idempotency_key)
     if path in ("/link/v1/drafts", "/link/v1/drafts/status", "/link/v1/drafts/clear") and method == "POST":
         return 200, _draft(runtime, principal, path, payload)
     raise FrontDoorError(404, "not_found")
@@ -237,6 +238,38 @@ def _cancel(runtime: Any, principal: Any, turn_id: str) -> dict[str, Any]:
     current = runtime.stop(principal, conversation_id, turn_id)
     status = "cancelled" if current.get("cancelRequested") else _STORE_STATUS.get(current.get("state"), "failed")
     return {"id": turn_id, "object": "response", "status": status, "conversation": conversation_id}
+
+
+def _steer(runtime: Any, principal: Any, turn_id: str, payload: dict[str, Any],
+           idempotency_key: str | None) -> dict[str, Any]:
+    """Link STEER-GLOBAL (SG-4): the owner's steer for a running owner turn, delivered before its
+    next model call (conversation/steer.py). ``200 {"accepted": true}``; ``404`` for a turn the
+    principal does not have; ``409 turn_ended`` when the turn has no running model run;
+    ``409 approval_pending`` while it waits on the owner's approval (a steer never answers one)."""
+    from app.vault_runtime.conversation import steer
+    if set(payload) - {"text", "link_conversation", "message_id"}:
+        raise ChatRejected("unexpected fields")
+    text, key = payload.get("text"), idempotency_key or payload.get("message_id")
+    if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT_CHARS:
+        raise ChatRejected("invalid steer text")
+    if not isinstance(key, str) or not 1 <= len(key) <= 256:
+        raise ChatRejected("invalid idempotency key")
+    try:
+        conversation_id = runtime.store.turn_conversation(principal, turn_id)
+    except Exception:
+        raise FrontDoorError(404, "not_found") from None
+    current = runtime.store.status(principal, conversation_id, turn_id)
+    if current.get("state") != "running" or current.get("cancelRequested") or not steer.is_open(principal, turn_id):
+        raise FrontDoorError(409, "turn_ended")
+    _, pending = _legacy(runtime, principal, method="GET", parts=["runs", turn_id])
+    if isinstance(pending.get("approval"), dict) or isinstance(pending.get("permission_request"), dict):
+        raise FrontDoorError(409, "approval_pending")
+    try:
+        steer.accept(principal, turn_id, text, key)
+    except steer.SteerError as exc:
+        status = {"turn_ended": 409, "key_conflict": 409, "steer_limit_exceeded": 429}.get(exc.code, 400)
+        raise FrontDoorError(status, exc.code) from None
+    return {"id": turn_id, "object": "response.steer", "accepted": True, "conversation": conversation_id}
 
 
 def _approval(runtime: Any, principal: Any, turn_id: str, payload: dict[str, Any]) -> dict[str, Any]:
