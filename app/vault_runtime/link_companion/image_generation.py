@@ -7,8 +7,10 @@ Which account (Vault's AI setup, no new setting):
 1. The main assistant's account (the ``assistant`` job, else the selected provider), when it is one
    of OpenAI (API key or ChatGPT sign-in), xAI or Gemini.
 2. Otherwise the first connected account of OpenAI, Gemini, xAI.
-For OpenAI an API key is used when one is stored (the documented Images API); without one, the
-ChatGPT sign-in (the Codex Responses endpoint with the hosted ``image_generation`` tool).
+For OpenAI the sign-in method chosen in AI setup is used: the ChatGPT sign-in (the Codex Responses
+endpoint with the hosted ``image_generation`` tool, as the Codex CLI does) when it is selected and
+connected, else the API key (the Images API). A key kept next to a selected ChatGPT sign-in is not
+used: it is billed separately and can have no API credits.
 
 Each image is asked for as PNG (OpenAI) or read as the provider returns it, then checked by content
 like every reply file: SVG or any other type is never sent.
@@ -82,10 +84,10 @@ def choose_account(credentials: Any, *, user_id: str, workspace_id: str) -> Imag
         if provider not in IMAGE_PROVIDERS or account is None:
             return None
         if provider == "openai":
-            if account.get("apiKeyConnected"):
-                return ImageAccount("openai", "api_key")
             if account.get("oauthConnected") and (method or account.get("authMethod")) == "chatgpt_oauth":
                 return ImageAccount("openai", "chatgpt_oauth")
+            if account.get("apiKeyConnected"):
+                return ImageAccount("openai", "api_key")
             return None
         if method == "api_key" and not account.get("apiKeyConnected"):
             return None
@@ -175,7 +177,8 @@ class ImageGenerator:
             raise
         except Exception as exc:
             # Provider answers can carry account details; only the kind of failure is logged.
-            _LOG.warning("link_image_generation_failed provider=%s %s", account.provider_key, type(exc).__name__)
+            _LOG.warning("link_image_generation_failed provider=%s method=%s %s%s", account.provider_key,
+                         account.auth_method, type(exc).__name__, _failure_detail(exc))
             raise ImageGenerationError(f"{account.label} did not make the image.") from None
         self._record(account, usage, user_id, workspace_id)
         return data, account
@@ -260,6 +263,25 @@ class ImageGenerator:
                   else model_usage.from_responses_json(usage))
         model_usage.record(provider, account.model or "image_generation", "image_generation", counts,
                            scope=model_usage.UsageScope(user_id, workspace_id))
+
+
+def _failure_detail(exc: Exception) -> str:
+    """HTTP status and the provider's error code/type (e.g. ``insufficient_quota``), never the
+    message or body: those can name the account."""
+    response = getattr(exc, "response", None) if isinstance(exc, httpx.HTTPStatusError) else None
+    if response is None:
+        return ""
+    detail = f" status={response.status_code}"
+    try:
+        error = response.json().get("error")
+    except Exception:
+        error = None
+    if isinstance(error, dict):
+        for field in ("type", "code"):
+            value = error.get(field)
+            if isinstance(value, str) and value and len(value) <= 64 and value.replace("_", "").isalnum():
+                detail += f" {field}={value}"
+    return detail
 
 
 def _first(items: Any, field: str) -> Any:

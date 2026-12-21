@@ -50,11 +50,16 @@ No new setting. Vault uses the account from AI setup:
    (API key or ChatGPT sign-in), xAI or Gemini;
 2. otherwise the first connected account of OpenAI, Gemini, xAI.
 
-For OpenAI an API key is used when one is stored. Models: OpenAI Images API `gpt-image-2.5-flare`
-(always `output_format: png`), xAI `grok-imagine-image-2.0`, Gemini `gemini-3.1-flash-image`. The
-ChatGPT sign-in uses the Codex Responses endpoint with the hosted `image_generation` tool under the
-main assistant's model; this path is not documented by OpenAI for third parties and was not tried
-against a live account.
+For OpenAI the method selected in AI setup is used: the ChatGPT sign-in when it is selected and
+connected (as the Codex CLI makes images), else the API key. A stored key next to a selected ChatGPT
+sign-in is not used for images: it is billed as a separate API account and can have no credits
+(2026-12-21: the key answered HTTP 429 `insufficient_quota` / `credit_balance_exhausted`). Failures
+log `link_image_generation_failed provider=… method=… status=… type=… code=…`, never the body.
+
+Models: OpenAI Images API `gpt-image-2.5-flare` (always `output_format: png`), xAI
+`grok-imagine-image-2.0`, Gemini `gemini-3.1-flash-image`. The ChatGPT sign-in uses the Codex
+Responses endpoint with the hosted `image_generation` tool under the main assistant's model; this
+path is not documented by OpenAI for third parties and was not tried against a live account.
 
 `features.image_generation: true` is advertised only when such an account is connected; without one
 the key is left out (Link vector `imagegen-02-not-advertised`). Link holds no provider key (D-131).

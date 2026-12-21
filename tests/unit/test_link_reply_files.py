@@ -391,6 +391,39 @@ def test_choose_account_follows_ai_setup():
     assert pick(Credentials([])) is None
 
 
+def test_a_selected_chatgpt_sign_in_wins_over_a_stored_api_key():
+    # AI setup selects the ChatGPT sign-in but still keeps an API key (2026-12-21: that key had no
+    # API credits). Images follow the selected sign-in, as the Codex CLI does.
+    pick = lambda creds: choose_account(creds, user_id=USER, workspace_id=WORKSPACE)
+    both = account("openai", "chatgpt_oauth", api=True, oauth=True)
+    assert pick(Credentials([both], main=None)).auth_method == "chatgpt_oauth"
+    assert pick(Credentials([both], method="chatgpt_oauth")).auth_method == "chatgpt_oauth"
+    # The assistant job pinned to the API key keeps the key; a sign-in that is not connected falls back.
+    assert pick(Credentials([both], method="api_key")).auth_method == "api_key"
+    assert pick(Credentials([account("openai", "chatgpt_oauth", api=True, oauth=False)], main=None)
+                ).auth_method == "api_key"
+    assert pick(Credentials([account("openai", "api_key", api=True, oauth=True)], main=None)).auth_method == "api_key"
+
+
+def test_a_provider_refusal_logs_the_error_code_but_not_the_body(store, caplog):
+    import httpx
+    request = httpx.Request("POST", "https://api.openai.com/v1/images/generations")
+    body = {"error": {"message": "You have no credits remaining. org-secret-detail", "type": "insufficient_quota",
+                      "param": None, "code": "credit_balance_exhausted"}}
+
+    def post(url, **kwargs):
+        return httpx.Response(429, json=body, request=request)
+
+    generator = ImageGenerator(credentials=Credentials([account("openai")]), post=post)
+    with caplog.at_level("WARNING"):
+        result = tools(store, generator=generator)[GENERATE_TOOL].handler(context(), {"prompt": "a red dot"})
+    assert result.is_error and result.structured_content["attached"] is False
+    logged = " ".join(r.getMessage() for r in caplog.records)
+    assert ("link_image_generation_failed provider=openai method=api_key HTTPStatusError status=429 "
+            "type=insufficient_quota code=credit_balance_exhausted") in logged
+    assert "org-secret-detail" not in logged and "no credits" not in logged
+
+
 def test_capabilities_with_and_without_an_image_account():
     without = front_door.capabilities(images=True, files_out=True, image_generation=False)
     assert without["features"]["files_out"] is True and "image_generation" not in without["features"]
