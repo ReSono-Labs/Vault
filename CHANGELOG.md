@@ -7,6 +7,12 @@ All notable changes to Vault are listed here. The version comes from
 
 ### Link
 
+- **Card answers during a Link call.** A button pressed on a card the agent showed during a Link
+  voice call now reaches the call: `POST /link-companion/voice/sessions/{id}/card-answer` checks
+  the phone's answer with Link's rules and gives its text to the voice model as the user's words.
+  Before, Vault answered 404 and the phone said the button was not available. See
+  `docs/development/LINK-CALL-CARDS.md`.
+
 - **Files and images in Link replies.** Vault can attach files from its own files and images it
   makes with the owner's AI account (OpenAI, ChatGPT sign-in, xAI or Gemini, from AI setup) to a
   reply in the Link app, with the new chat tools `reply_attach_file` and `reply_generate_image`.
