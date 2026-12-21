@@ -85,8 +85,15 @@ class LinkCompanionRoutes:
         if path == "/link/v1/capabilities":
             if method != "GET":
                 return fail(405, "method_not_allowed")
+            reply_files = getattr(runtime, "link_reply_files", None)
+            try:
+                image_generation = bool(reply_files is not None and reply_files.image_generation(
+                    principal.user_id, principal.workspace_id))
+            except Exception:
+                image_generation = False
             return LocalApiResponse(200, front_door.capabilities(
-                images=getattr(runtime, "attachments", None) is not None), no_store)
+                images=getattr(runtime, "attachments", None) is not None,
+                files_out=reply_files is not None, image_generation=image_generation), no_store)
         try:
             payload = _json_object(body, max_bytes=min(self._max_body_bytes, 9_000_000)) if body else {}
             status, value = front_door.handle(runtime, principal, method=method, path=path, payload=payload,
