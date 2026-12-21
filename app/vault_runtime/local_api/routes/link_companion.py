@@ -333,6 +333,17 @@ class LinkCompanionRoutes:
                     call = service.call(principal, sid)
                     events, latest = call.wait(after, wait)
                     return LocalApiResponse(200, {"events": events, "next": latest, "closed": call.closed}, no_store)
+                if parts[2] == "card-answer" and method == "POST":
+                    # Link call cards: the owner's answer on a card shown during the call.
+                    from app.vault_runtime.voice import card_answer
+                    try:
+                        answer = card_answer.parse(_json_object(body, max_bytes=65_536))
+                    except card_answer.CardAnswerRejected as exc:
+                        return _companion_error(413 if exc.code == "bound_exceeded" else 400, exc.code)
+                    except ValueError:  # not a JSON object
+                        return _companion_error(400, "rejected")
+                    card_answer.deliver(service.call(principal, sid), answer)
+                    return LocalApiResponse(200, {"status": "delivered", "card_id": answer.card_id}, no_store)
                 if parts[2] in ("approval", "permission") and method == "POST":
                     call = service.call(principal, sid)
                     if call.closed or call.closing:
